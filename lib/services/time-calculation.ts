@@ -398,3 +398,46 @@ export async function recalculateDay(input: DailyCalculationInput) {
   return db.transaction((tx) => recalculateDayInTransaction(tx, input));
 }
 
+/** Recalcula um dia específico (YYYY-MM-DD) para todos os colaboradores com marcações ou cálculos existentes no tenant. */
+export async function recalculateDateForTenant(tenantId: string, dateKey: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const date = new Date(y, m - 1, d, 12, 0, 0, 0);
+  const start = new Date(y, m - 1, d, 0, 0, 0, 0);
+  const end = new Date(y, m - 1, d, 23, 59, 59, 999);
+
+  const db = getDb();
+  const [entryEmployees, calcEmployees] = await Promise.all([
+    db
+      .selectDistinct({ employeeId: timeEntries.employeeId })
+      .from(timeEntries)
+      .where(
+        and(
+          eq(timeEntries.tenantId, tenantId),
+          gte(timeEntries.occurredAt, start),
+          lte(timeEntries.occurredAt, end)
+        )
+      ),
+    db
+      .selectDistinct({ employeeId: timeCalculations.employeeId })
+      .from(timeCalculations)
+      .where(
+        and(
+          eq(timeCalculations.tenantId, tenantId),
+          eq(timeCalculations.date, dateKey)
+        )
+      ),
+  ]);
+
+  const employeeIds = new Set<string>([
+    ...entryEmployees.map((r) => r.employeeId),
+    ...calcEmployees.map((r) => r.employeeId),
+  ]);
+
+  for (const employeeId of employeeIds) {
+    await db.transaction((tx) =>
+      recalculateDayInTransaction(tx, { tenantId, employeeId, date })
+    );
+  }
+}
+

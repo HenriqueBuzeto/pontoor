@@ -98,6 +98,7 @@ export default async function BancoHorasPage({
         dayBalanceMinutes: number;
         justified: boolean;
         justifiedType?: string | null;
+        isHoliday?: boolean;
       }[]
     | null = null;
   let monthBalanceMinutes = 0;
@@ -195,6 +196,7 @@ export default async function BancoHorasPage({
       dayBalanceMinutes: number;
       justified: boolean;
       justifiedType?: string | null;
+      isHoliday?: boolean;
     }[] = [];
 
     for (let day = 1; day <= daysInMonth; day++) {
@@ -238,6 +240,8 @@ export default async function BancoHorasPage({
           ? 0
           : isHoliday && workedMinutes === 0
           ? 0
+          : isHoliday && workedMinutes > 0 && (calc.expectedMinutes ?? 0) > 0
+          ? workedMinutes * 2
           : isToday && rawBalance < 0
           ? 0
           : rawBalance;
@@ -321,6 +325,7 @@ export default async function BancoHorasPage({
         dayBalanceMinutes,
         justified: isJustifiedDay,
         justifiedType: justifiedDays.get(key) ?? null,
+        isHoliday,
       });
     }
 
@@ -538,6 +543,8 @@ export default async function BancoHorasPage({
                       : r.justifiedType === "vacation"
                       ? "Férias"
                       : "Falta justificada / atestado"
+                    : r.isHoliday
+                    ? "Feriado"
                     : null,
                 }))}
               />

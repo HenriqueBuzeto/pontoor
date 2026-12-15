@@ -154,6 +154,8 @@ export async function GET(req: NextRequest) {
         ? 0
         : isHoliday && workedMinutes === 0
         ? 0
+        : isHoliday && workedMinutes > 0 && (calc.expectedMinutes ?? 0) > 0
+        ? workedMinutes * 2
         : isToday && rawBalance < 0
         ? 0
         : rawBalance;

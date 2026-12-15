@@ -622,7 +622,8 @@ export async function GET(req: NextRequest) {
     }
 
     const calc = calcsByKey.get(key);
-    const expected = Number(calc?.expectedMinutes ?? expectedMinutesForDay(key));
+    const isHoliday = holidaySet.has(key);
+    const expected = isHoliday ? 0 : Number(calc?.expectedMinutes ?? expectedMinutesForDay(key));
     const weekday = weekdayForKey(key);
     const isSaturday = weekday === 6;
 
@@ -635,8 +636,8 @@ export async function GET(req: NextRequest) {
     const isJustified = justifiedMap.has(key);
     const justifiedType = justifiedMap.get(key);
 
-    // Se for dia futuro, hoje em andamento, ou dia justificado/atestado/férias, não contabiliza como falta nem negativa
-    const treatAsAbsent = !isFutureDay && !isToday && !isJustified && expected > 0 && (!hasAnyEntry || !mainComplete);
+    // Se for dia futuro, hoje em andamento, feriado ou dia justificado/atestado/férias/folga, não contabiliza como falta nem negativa
+    const treatAsAbsent = !isFutureDay && !isToday && !isJustified && !isHoliday && expected > 0 && (!hasAnyEntry || !mainComplete);
 
     let calculatedWorked = Number(calc?.workedMinutes ?? 0);
     if (!calc && ent1 && sai1) {
@@ -675,6 +676,19 @@ export async function GET(req: NextRequest) {
       rawBalance = 0;
       overtimeMinutes = 0;
       workedMinutes = calculatedWorked;
+    } else if (isHoliday) {
+      if (workedMinutes > 0) {
+        if (calc && Number(calc.expectedMinutes ?? 0) === 0) {
+          rawBalance = Number(calc.balanceMinutes ?? workedMinutes * 2);
+          overtimeMinutes = Number(calc.overtimeMinutes ?? workedMinutes * 2);
+        } else {
+          rawBalance = workedMinutes * 2;
+          overtimeMinutes = workedMinutes * 2;
+        }
+      } else {
+        rawBalance = 0;
+        overtimeMinutes = 0;
+      }
     } else if (treatAsAbsent) {
       rawBalance = -expected;
       overtimeMinutes = 0;
@@ -695,6 +709,8 @@ export async function GET(req: NextRequest) {
     let obs = "";
     if (isJustified) {
       obs = justifiedType === "day_off" ? "Folga" : justifiedType === "vacation" ? "Férias" : "Atestado";
+    } else if (isHoliday) {
+      obs = "Feriado";
     } else if (dayEntries.some((e) => e.source === "manual_adjustment")) {
       obs = "Ajuste";
     } else if (isFutureDay) {

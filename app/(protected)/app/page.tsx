@@ -151,6 +151,8 @@ export default async function AppHomePage() {
             ? 0
             : isHoliday && (calc.workedMinutes ?? 0) === 0
             ? 0
+            : isHoliday && (calc.workedMinutes ?? 0) > 0 && (calc.expectedMinutes ?? 0) > 0
+            ? (calc.workedMinutes ?? 0) * 2
             : isToday && rawBalance < 0
             ? 0
             : rawBalance;
@@ -188,6 +190,7 @@ export default async function AppHomePage() {
       const key = date.toISOString().slice(0, 10);
       const calc = byDayCalc.get(key);
       const isJustifiedDay = justifiedDays.has(key);
+      const isHoliday = holidaySet.has(key);
       const isToday =
         date.getFullYear() === now.getFullYear() &&
         date.getMonth() === now.getMonth() &&
@@ -199,16 +202,20 @@ export default async function AppHomePage() {
 
       if (calc) {
         workedMinutes = calc.workedMinutes ?? 0;
-        expectedMinutes = calc.expectedMinutes ?? 0;
+        expectedMinutes = isHoliday ? 0 : (calc.expectedMinutes ?? 0);
         const rawBalance = calc.balanceMinutes ?? 0;
         balanceMinutes = isJustifiedDay
           ? 0
+          : isHoliday && workedMinutes === 0
+          ? 0
+          : isHoliday && workedMinutes > 0 && (calc.expectedMinutes ?? 0) > 0
+          ? workedMinutes * 2
           : isToday && rawBalance < 0
           ? 0
           : rawBalance;
       } else {
         // sem cálculo, tratamos como dia sem marcação
-        expectedMinutes = date.getDay() === 0 ? 0 : 8 * 60;
+        expectedMinutes = isHoliday || date.getDay() === 0 ? 0 : date.getDay() === 6 ? 4 * 60 : 8 * 60;
         workedMinutes = 0;
         balanceMinutes = 0; // gráfico mostra apenas horas reais; débito entra no card consolidado
       }

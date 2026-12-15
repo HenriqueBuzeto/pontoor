@@ -1,6 +1,8 @@
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { listDailyCalculationsByTenant } from "@/lib/repositories/time-calculations";
 import { listAdjustments } from "@/lib/repositories/adjustments";
+import { listHolidaysByRange } from "@/lib/repositories/holidays";
+import { getNationalHolidaySet } from "@/lib/services/holidays";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 function formatMinutes(m: number) {
@@ -38,10 +40,25 @@ export default async function AdminBancoHorasPage({ searchParams }: { searchPara
   const month = resolvedSearchParams?.mes ? Number(resolvedSearchParams.mes) : now.getMonth() + 1;
   const year = resolvedSearchParams?.ano ? Number(resolvedSearchParams.ano) : now.getFullYear();
 
-  const [rows, adjustments] = await Promise.all([
+  const startKey = `${year}-${String(month).padStart(2, "0")}-01`;
+  const endKey = `${year}-${String(month).padStart(2, "0")}-${String(
+    new Date(year, month, 0).getDate()
+  ).padStart(2, "0")}`;
+
+  const [rows, adjustments, manualHolidays, nationalHolidaySet] = await Promise.all([
     listDailyCalculationsByTenant(tenantId, year, month, { limit: 20000 }),
     listAdjustments(tenantId, { status: "approved", limit: 5000 }),
+    listHolidaysByRange(tenantId, startKey, endKey),
+    getNationalHolidaySet(year),
   ]);
+
+  const holidaySet = new Set<string>();
+  for (const h of manualHolidays ?? []) {
+    holidaySet.add(String(h.date).slice(0, 10));
+  }
+  for (const key of nationalHolidaySet) {
+    if (key >= startKey && key <= endKey) holidaySet.add(key);
+  }
 
   // Mapa de faltas justificadas por colaborador e dia
   const justifiedByEmployee = new Map<string, Set<string>>();
@@ -98,9 +115,10 @@ export default async function AdminBancoHorasPage({ searchParams }: { searchPara
       const isSunday = currentDate.getDay() === 0;
       if (isSunday) continue;
 
-      const key = currentDate.toISOString().slice(0, 10);
+      const key = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       const calc = byDate.get(key);
       const isJustifiedDay = justifiedSet.has(key);
+      const isHoliday = holidaySet.has(key);
 
       const isFutureDay = isCurrentMonth && day > today.getDate();
       const isPastDay =
@@ -115,12 +133,21 @@ export default async function AdminBancoHorasPage({ searchParams }: { searchPara
       let dayBalance = 0;
 
       if (calc) {
+        const workedMinutes = calc.workedMinutes ?? 0;
         const rawBalance = calc.balanceMinutes ?? 0;
-        dayBalance = isJustifiedDay ? 0 : isToday && rawBalance < 0 ? 0 : rawBalance;
+        dayBalance = isJustifiedDay
+          ? 0
+          : isHoliday && workedMinutes === 0
+          ? 0
+          : isHoliday && workedMinutes > 0 && (calc.expectedMinutes ?? 0) > 0
+          ? workedMinutes * 2
+          : isToday && rawBalance < 0
+          ? 0
+          : rawBalance;
       } else {
-        const expectedMinutes = 8 * 60;
+        const expectedMinutes = isHoliday ? 0 : currentDate.getDay() === 6 ? 4 * 60 : 8 * 60;
         const shouldCountAsAbsence =
-          isPastDay && !isFutureDay && !isJustifiedDay;
+          isPastDay && !isFutureDay && !isJustifiedDay && expectedMinutes > 0;
         dayBalance = shouldCountAsAbsence ? -expectedMinutes : 0;
       }
 

@@ -1,10 +1,22 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { createHoliday, deleteHoliday } from "@/lib/repositories/holidays";
+import { recalculateDateForTenant } from "@/lib/services/time-calculation";
 
 export type HolidayAdminState = { error?: string; success?: boolean };
+
+function revalidateHolidayRelatedPaths() {
+  revalidatePath("/app/admin/feriados");
+  revalidatePath("/app/banco-horas");
+  revalidatePath("/app/admin/banco-horas");
+  revalidatePath("/app/espelho");
+  revalidatePath("/app/relatorios");
+  revalidatePath("/app/admin/relatorios");
+  revalidatePath("/app");
+}
 
 export async function createHolidayAction(
   _prev: HolidayAdminState,
@@ -22,6 +34,8 @@ export async function createHolidayAction(
 
   try {
     await createHoliday(tenantId, date, name);
+    await recalculateDateForTenant(tenantId, date);
+    revalidateHolidayRelatedPaths();
     return { success: true };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -37,6 +51,8 @@ export async function deleteHolidayAction(dateKey: string): Promise<HolidayAdmin
 
   try {
     await deleteHoliday(tenantId, dateKey);
+    await recalculateDateForTenant(tenantId, dateKey);
+    revalidateHolidayRelatedPaths();
     return { success: true };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
