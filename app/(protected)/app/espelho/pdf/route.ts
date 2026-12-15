@@ -10,6 +10,7 @@ import { getWorkScheduleById } from "@/lib/repositories/work-schedules";
 import { listTimeEntriesByEmployee } from "@/lib/repositories/time-entry";
 import { listDailyCalculationsByEmployee } from "@/lib/repositories/time-calculations";
 import { listAdjustments } from "@/lib/repositories/adjustments";
+import { listScheduleOverrides } from "@/lib/repositories/schedules";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
 
@@ -419,12 +420,20 @@ export async function GET(req: NextRequest) {
 
   const { start, end } = getMonthRangeInTZ(year, month);
 
-  const [schedule, entries, calcs, approvedAdjustments] = await Promise.all([
+  const [schedule, entries, calcs, approvedAdjustments, scheduleOverrides] = await Promise.all([
     employee.workScheduleId ? getWorkScheduleById(tenantId, employee.workScheduleId) : Promise.resolve(null),
     listTimeEntriesByEmployee(tenantId, employee.id, start, end),
     listDailyCalculationsByEmployee(tenantId, employee.id, year, month),
     listAdjustments(tenantId, { employeeId: employee.id, status: "approved", limit: 500 }),
+    listScheduleOverrides(tenantId, { employeeId: employee.id }),
   ]);
+
+  const overrideMap = new Map<string, (typeof scheduleOverrides)[number]>();
+  for (const o of scheduleOverrides) {
+    if (o.status === "published") {
+      overrideMap.set(String(o.overrideDate).slice(0, 10), o);
+    }
+  }
 
   const justifiedMap = new Map<string, string>();
   for (const a of approvedAdjustments) {
@@ -635,9 +644,13 @@ export async function GET(req: NextRequest) {
 
     const isJustified = justifiedMap.has(key);
     const justifiedType = justifiedMap.get(key);
+    const publishedOverride = overrideMap.get(key);
+    const isOverrideDayOff =
+      publishedOverride?.overrideType === "day_off_compensated" ||
+      publishedOverride?.overrideType === "day_off_granted";
 
-    // Se for dia futuro, hoje em andamento, feriado ou dia justificado/atestado/férias/folga, não contabiliza como falta nem negativa
-    const treatAsAbsent = !isFutureDay && !isToday && !isJustified && !isHoliday && expected > 0 && (!hasAnyEntry || !mainComplete);
+    // Se for dia futuro, hoje em andamento, feriado, folga de escala ou dia justificado/atestado/férias/folga, não contabiliza como falta nem negativa
+    const treatAsAbsent = !isFutureDay && !isToday && !isJustified && !isHoliday && !isOverrideDayOff && expected > 0 && (!hasAnyEntry || !mainComplete);
 
     let calculatedWorked = Number(calc?.workedMinutes ?? 0);
     if (!calc && ent1 && sai1) {
@@ -709,6 +722,10 @@ export async function GET(req: NextRequest) {
     let obs = "";
     if (isJustified) {
       obs = justifiedType === "day_off" ? "Folga" : justifiedType === "vacation" ? "Férias" : "Atestado";
+    } else if (isOverrideDayOff) {
+      obs = "Folga autorizada";
+    } else if (publishedOverride?.overrideType === "compensatory_work") {
+      obs = "Trabalho compensatório";
     } else if (isHoliday) {
       obs = "Feriado";
     } else if (dayEntries.some((e) => e.source === "manual_adjustment")) {

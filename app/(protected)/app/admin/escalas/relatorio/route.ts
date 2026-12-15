@@ -1,0 +1,161 @@
+import { NextRequest } from "next/server";
+import { getCurrentTenantId } from "@/lib/auth/get-tenant";
+import { isAdmin } from "@/lib/auth/is-admin";
+import { getTenantById } from "@/lib/repositories/tenants";
+import { getEmployeeById, listEmployees } from "@/lib/repositories/employees";
+import {
+  listSchedulePolicies,
+  listScheduleOverrides,
+} from "@/lib/repositories/schedules";
+import { listHolidaysByRange } from "@/lib/repositories/holidays";
+import { getNationalHolidaySet } from "@/lib/services/holidays";
+
+function fmtDateBR(iso: string) {
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function fmtMin(m: number) {
+  const h = Math.floor(Math.abs(m) / 60);
+  const min = Math.abs(m) % 60;
+  return `${h}h${String(min).padStart(2, "0")}`;
+}
+
+export async function GET(req: NextRequest) {
+  const tenantId = await getCurrentTenantId();
+  if (!tenantId) return new Response("Sem tenant.", { status: 401 });
+  if (!(await isAdmin())) return new Response("Sem permissão.", { status: 403 });
+
+  const search = req.nextUrl.searchParams;
+  const tipo = search.get("tipo") ?? "individual";
+  const employeeId = search.get("employeeId") ?? "";
+  const year = Number(search.get("year") ?? new Date().getFullYear());
+  const month = Number(search.get("month") ?? new Date().getMonth() + 1);
+  const formato = (search.get("formato") ?? "csv").toLowerCase();
+
+  const [tenant, policies, overrides] = await Promise.all([
+    getTenantById(tenantId),
+    listSchedulePolicies(tenantId),
+    listScheduleOverrides(tenantId, {
+      employeeId: tipo === "individual" && employeeId ? employeeId : undefined,
+      startDate: tipo === "anual" ? `${year}-01-01` : `${year}-${String(month).padStart(2, "0")}-01`,
+      endDate:
+        tipo === "anual"
+          ? `${year}-12-31`
+          : `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`,
+    }),
+  ]);
+
+  if (tipo === "individual" && formato === "html") {
+    const employee = employeeId ? await getEmployeeById(tenantId, employeeId) : null;
+    if (!employee) return new Response("Colaborador não encontrado.", { status: 404 });
+
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const startKey = `${year}-${String(month).padStart(2, "0")}-01`;
+    const endKey = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
+    const [manualHol, natHol] = await Promise.all([
+      listHolidaysByRange(tenantId, startKey, endKey),
+      getNationalHolidaySet(year),
+    ]);
+    const holSet = new Set<string>([
+      ...(manualHol ?? []).map((h) => String(h.date).slice(0, 10)),
+      ...Array.from(natHol).filter((k) => k >= startKey && k <= endKey),
+    ]);
+    const ovMap = new Map(overrides.map((o) => [String(o.overrideDate).slice(0, 10), o]));
+
+    let totalPlanned = 0;
+    const rowsHtml = Array.from({ length: daysInMonth }, (_, idx) => {
+      const day = idx + 1;
+      const key = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const wd = new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
+      const pol = policies.find(
+        (p) =>
+          p.status === "published" &&
+          String(p.effectiveFrom).slice(0, 10) <= key &&
+          (!p.effectiveTo || String(p.effectiveTo).slice(0, 10) >= key)
+      );
+      const isWork = pol ? (pol.workDays as number[]).includes(wd) : wd >= 1 && wd <= 5;
+      const ov = ovMap.get(key);
+      const isHol = holSet.has(key);
+
+      let tipoDia = isWork ? "Trabalho Normal" : "Repouso Semanal";
+      let previsto = isWork ? (pol?.dailyMinutes ?? 480) : 0;
+      let obs = "";
+
+      if (isHol) {
+        tipoDia = "Feriado";
+        previsto = 0;
+      }
+      if (ov && ov.status === "published") {
+        if (ov.overrideType === "day_off_compensated" || ov.overrideType === "day_off_granted") {
+          tipoDia = "Folga Autorizada";
+          previsto = 0;
+          obs = ov.reason;
+        } else {
+          tipoDia = "Trabalho Compensatório";
+          previsto = ov.plannedMinutes;
+          obs = ov.reason;
+        }
+      }
+      totalPlanned += previsto;
+      return `<tr><td>${fmtDateBR(key)}</td><td>${tipoDia}</td><td>${fmtMin(previsto)}</td><td>${obs}</td></tr>`;
+    }).join("");
+
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><title>Escala Mensal Individual</title>
+<style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left}th{background:#f3f4f6}.sigs{display:flex;justify-content:space-between;margin-top:40px;gap:32px}.sig{flex:1;border-top:1px solid #374151;text-align:center;padding-top:6px}</style>
+</head><body>
+<h2>Escala Mensal Individual — ${String(month).padStart(2, "0")}/${year}</h2>
+<p><strong>Empresa:</strong> ${tenant?.name ?? "—"} | <strong>Colaborador:</strong> ${employee.name} (${employee.registration})</p>
+<table><thead><tr><th>Data</th><th>Classificação</th><th>Jornada Prevista</th><th>Observação</th></tr></thead><tbody>${rowsHtml}</tbody>
+<tfoot><tr><th colspan="2">Total Previsto no Mês</th><th colspan="2">${fmtMin(totalPlanned)}</th></tr></tfoot></table>
+<div class="sigs"><div class="sig">Assinatura do Colaborador</div><div class="sig">Responsável pela Empresa</div></div>
+<script>window.onload=function(){window.print();}</script></body></html>`;
+
+    return new Response(html, {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
+
+  // CSV / Excel para coletiva, anual ou compensações
+  const { list: allEmps } = await listEmployees(tenantId, { page: 1, status: "active" });
+  const empMap = new Map(allEmps.map((e) => [e.id, e]));
+
+  const header = [
+    "Colaborador",
+    "Matrícula",
+    "Data",
+    "Tipo",
+    "Data Vinculada",
+    "Previsto (min)",
+    "Restante (min)",
+    "Status",
+    "Motivo",
+  ].join(";");
+
+  const csvRows = overrides.map((o) => {
+    const emp = empMap.get(o.employeeId);
+    return [
+      emp?.name ?? o.employeeId,
+      emp?.registration ?? "—",
+      fmtDateBR(String(o.overrideDate)),
+      o.overrideType,
+      o.linkedDate ? fmtDateBR(String(o.linkedDate)) : "—",
+      String(o.plannedMinutes),
+      String(o.remainingMinutes),
+      o.status,
+      o.reason,
+    ]
+      .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+      .join(";");
+  });
+
+  const csv = [header, ...csvRows].join("\r\n");
+  return new Response(csv, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="escala-${tipo}-${year}-${String(month).padStart(2, "0")}.csv"`,
+    },
+  });
+}

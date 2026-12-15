@@ -10,6 +10,7 @@ import {
   createScheduleOverrideAction,
   publishScheduleOverrideAction,
   cancelScheduleOverrideAction,
+  uploadSignedDocumentAction,
   type EscalaActionState,
 } from "./actions";
 import {
@@ -59,6 +60,15 @@ type OverrideItem = {
   status: string;
 };
 
+type DocumentItem = {
+  id: string;
+  overrideId: string;
+  version: number;
+  status: string;
+  signedFileName: string | null;
+  uploadedAt: string | null;
+};
+
 function fmtMin(m: number) {
   const h = Math.floor(Math.abs(m) / 60);
   const min = Math.abs(m) % 60;
@@ -78,6 +88,7 @@ export function EscalasAdminClient({
   policies,
   overrides,
   holidayKeys,
+  documents,
 }: {
   employees: EmployeeItem[];
   selectedEmployeeId: string;
@@ -86,8 +97,9 @@ export function EscalasAdminClient({
   policies: PolicyItem[];
   overrides: OverrideItem[];
   holidayKeys: string[];
+  documents: DocumentItem[];
 }) {
-  const [activeTab, setActiveTab] = useState<"calendario" | "vigencias" | "documentos">("calendario");
+  const [activeTab, setActiveTab] = useState<"calendario" | "vigencias" | "documentos" | "relatorios">("calendario");
   const [empId, setEmpId] = useState(selectedEmployeeId);
   const [overrideType, setOverrideType] = useState<string>("day_off_compensated");
 
@@ -97,6 +109,10 @@ export function EscalasAdminClient({
   );
   const [overrideState, overrideAction] = useActionState<EscalaActionState, FormData>(
     (prev, fd) => createScheduleOverrideAction(prev, fd),
+    {}
+  );
+  const [uploadState, uploadAction] = useActionState<EscalaActionState, FormData>(
+    (prev, fd) => uploadSignedDocumentAction(prev, fd),
     {}
   );
 
@@ -213,7 +229,16 @@ export function EscalasAdminClient({
           onClick={() => setActiveTab("documentos")}
         >
           <FileText className="mr-1.5 h-4 w-4" />
-          Alterações & Termos ({overrides.length})
+          Documentos & Assinaturas ({overrides.length})
+        </Button>
+        <Button
+          type="button"
+          variant={activeTab === "relatorios" ? "primary" : "ghost"}
+          size="sm"
+          onClick={() => setActiveTab("relatorios")}
+        >
+          <FileText className="mr-1.5 h-4 w-4" />
+          Relatórios
         </Button>
       </div>
 
@@ -546,7 +571,17 @@ export function EscalasAdminClient({
       {activeTab === "documentos" && (
         <Card className="border-ponto-border">
           <CardHeader className="border-b border-ponto-border/50 pb-4">
-            <CardTitle className="text-base">Alterações Programadas & Termos Individuais</CardTitle>
+            <CardTitle className="text-base">Documentos, Assinaturas e Alterações Programadas</CardTitle>
+            {uploadState?.error && (
+              <div className="mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800">
+                {uploadState.error}
+              </div>
+            )}
+            {uploadState?.success && (
+              <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800">
+                {uploadState.message}
+              </div>
+            )}
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-xs">
@@ -613,6 +648,33 @@ export function EscalasAdminClient({
                         >
                           Termo PDF
                         </a>
+                        {(() => {
+                          const signedDoc = documents.find(
+                            (d) => d.overrideId === o.id && d.status === "signed_uploaded"
+                          );
+                          return signedDoc ? (
+                            <a
+                              href={`/app/admin/escalas/documentos/${signedDoc.id}/download`}
+                              className="inline-flex items-center rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                            >
+                              Baixar Assinado (v{signedDoc.version})
+                            </a>
+                          ) : (
+                            <form action={uploadAction} className="inline-flex items-center gap-1">
+                              <input type="hidden" name="overrideId" value={o.id} />
+                              <input
+                                type="file"
+                                name="file"
+                                accept=".pdf,.png,.jpg,.jpeg"
+                                required
+                                className="w-36 text-[10px]"
+                              />
+                              <Button type="submit" size="sm" variant="secondary">
+                                Anexar
+                              </Button>
+                            </form>
+                          );
+                        })()}
                         {o.status === "draft" && (
                           <Button
                             type="button"
@@ -643,6 +705,53 @@ export function EscalasAdminClient({
                 )}
               </tbody>
             </table>
+          </CardContent>
+        </Card>
+      )}
+      {activeTab === "relatorios" && (
+        <Card className="border-ponto-border">
+          <CardHeader className="border-b border-ponto-border/50 pb-4">
+            <CardTitle className="text-base">Relatórios de Escalas, Folgas e Compensações</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 p-6 sm:grid-cols-2">
+            <a
+              href={`/app/admin/escalas/relatorio?tipo=individual&employeeId=${empId}&month=${month}&year=${year}&formato=html`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-ponto-border p-4 hover:bg-slate-50 transition"
+            >
+              <p className="font-semibold text-sm text-ponto-black">Escala Mensal Individual (PDF/Imprimir)</p>
+              <p className="text-xs text-ponto-muted mt-1">
+                Todos os dias do mês selecionado com campos para assinatura do colaborador.
+              </p>
+            </a>
+            <a
+              href={`/app/admin/escalas/relatorio?tipo=coletiva&month=${month}&year=${year}&formato=csv`}
+              className="rounded-lg border border-ponto-border p-4 hover:bg-slate-50 transition"
+            >
+              <p className="font-semibold text-sm text-ponto-black">Escala Mensal Coletiva (Excel/CSV)</p>
+              <p className="text-xs text-ponto-muted mt-1">
+                Folgas, compensações e alterações de toda a equipe no mês.
+              </p>
+            </a>
+            <a
+              href={`/app/admin/escalas/relatorio?tipo=anual&year=${year}&formato=csv`}
+              className="rounded-lg border border-ponto-border p-4 hover:bg-slate-50 transition"
+            >
+              <p className="font-semibold text-sm text-ponto-black">Planejamento Anual {year} (Excel/CSV)</p>
+              <p className="text-xs text-ponto-muted mt-1">
+                Visão consolidada das alterações e compensações programadas no ano.
+              </p>
+            </a>
+            <a
+              href={`/app/admin/escalas/relatorio?tipo=compensacoes&month=${month}&year=${year}&formato=csv`}
+              className="rounded-lg border border-ponto-border p-4 hover:bg-slate-50 transition"
+            >
+              <p className="font-semibold text-sm text-ponto-black">Relatório de Compensações e Abonos (Excel/CSV)</p>
+              <p className="text-xs text-ponto-muted mt-1">
+                Minutos previstos, restantes e status das compensações vinculadas.
+              </p>
+            </a>
           </CardContent>
         </Card>
       )}

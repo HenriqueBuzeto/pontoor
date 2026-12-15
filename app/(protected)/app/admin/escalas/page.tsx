@@ -1,3 +1,6 @@
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { scheduleDocuments } from "@/lib/db/schema";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { listEmployees } from "@/lib/repositories/employees";
@@ -41,13 +44,26 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
   const daysInMonth = new Date(year, month, 0).getDate();
   const endKey = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
-  const [{ list: employees }, policies, overrides, manualHolidays, nationalHolidays] =
+  const db = getDb();
+  const [{ list: employees }, policies, overrides, manualHolidays, nationalHolidays, docs] =
     await Promise.all([
       listEmployees(tenantId, { page: 1, status: "active" }),
       listSchedulePolicies(tenantId),
       listScheduleOverrides(tenantId),
       listHolidaysByRange(tenantId, startKey, endKey),
       getNationalHolidaySet(year),
+      db
+        .select({
+          id: scheduleDocuments.id,
+          overrideId: scheduleDocuments.overrideId,
+          version: scheduleDocuments.version,
+          status: scheduleDocuments.status,
+          signedFileName: scheduleDocuments.signedFileName,
+          uploadedAt: scheduleDocuments.uploadedAt,
+        })
+        .from(scheduleDocuments)
+        .where(eq(scheduleDocuments.tenantId, tenantId))
+        .orderBy(desc(scheduleDocuments.version)),
     ]);
 
   const selectedEmployeeId = params.employeeId || employees[0]?.id || "";
@@ -116,6 +132,14 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
           status: o.status,
         }))}
         holidayKeys={Array.from(holidayKeys)}
+        documents={docs.map((d) => ({
+          id: d.id,
+          overrideId: d.overrideId,
+          version: d.version,
+          status: d.status,
+          signedFileName: d.signedFileName,
+          uploadedAt: d.uploadedAt ? d.uploadedAt.toISOString() : null,
+        }))}
       />
     </div>
   );
