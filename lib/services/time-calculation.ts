@@ -4,6 +4,10 @@ import { adjustments, employees, timeEntries, timeCalculations, workSchedules } 
 import { isManualHoliday } from "@/lib/repositories/holidays";
 import { isNationalHoliday } from "@/lib/services/holidays";
 import { isOnVacation } from "@/lib/repositories/vacations";
+import {
+  getEffectiveSchedulePolicyForDate,
+  getPublishedOverrideForDate,
+} from "@/lib/repositories/schedules";
 
 type Tx = Pick<Db, "select" | "insert" | "update">;
 
@@ -258,9 +262,32 @@ export async function recalculateDayInTransaction(
     (a) => a.type === "justified_absence" || a.type === "vacation" || a.type === "day_off"
   );
 
+  // Verifica política de escala versionada (vigência) e alteração excepcional publicada (folga / compensação)
+  const [publishedOverride, effectivePolicy] = await Promise.all([
+    getPublishedOverrideForDate(tenantId, employeeId, dateKey),
+    getEffectiveSchedulePolicyForDate(tenantId, dateKey, scheduleId),
+  ]);
+
+  const isOverrideDayOff =
+    publishedOverride?.overrideType === "day_off_compensated" ||
+    publishedOverride?.overrideType === "day_off_granted";
+
+  const isOverrideWork =
+    publishedOverride?.overrideType === "compensatory_work" ||
+    publishedOverride?.overrideType === "rest_exchange";
+
+  const effectiveWorkDays = effectivePolicy?.workDays ?? scheduleWorkDays;
+  const effectiveIsWorkDay = effectiveWorkDays ? effectiveWorkDays.includes(weekday) : weekday !== 0;
+
   const defaultExpectedMinutes = weekday === 6 ? 4 * 60 : 8 * 60;
-  const isZeroExpected = isHoliday || onVacation || hasApprovedJustifiedAbsence;
-  const expectedMinutes = isZeroExpected ? 0 : isWorkDay ? (scheduleRow?.dailyHours ?? defaultExpectedMinutes) : 0;
+  const isZeroExpected = isHoliday || onVacation || hasApprovedJustifiedAbsence || isOverrideDayOff;
+  const expectedMinutes = isZeroExpected
+    ? 0
+    : isOverrideWork
+    ? publishedOverride.plannedMinutes
+    : effectiveIsWorkDay
+    ? (effectivePolicy?.dailyMinutes ?? scheduleRow?.dailyHours ?? defaultExpectedMinutes)
+    : 0;
 
   const holidayMultiplier = isHoliday && baseCalc.workedMinutes > 0 ? 2 : 1;
   const workedForBalance = baseCalc.workedMinutes * holidayMultiplier;

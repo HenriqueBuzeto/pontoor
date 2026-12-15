@@ -2,8 +2,10 @@ import {
   pgTable,
   uuid,
   varchar,
+  text,
   timestamp,
   time,
+  date,
   integer,
   boolean,
   jsonb,
@@ -78,3 +80,57 @@ export const scaleAssignments = pgTable("scale_assignments", {
 export type WorkSchedule = typeof workSchedules.$inferSelect;
 export type Scale = typeof scales.$inferSelect;
 export type ScaleAssignment = typeof scaleAssignments.$inferSelect;
+
+export const schedulePolicies = pgTable("schedule_policies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  workScheduleId: uuid("work_schedule_id").references(() => workSchedules.id, { onDelete: "set null" }),
+  name: varchar("name", { length: 255 }).notNull(),
+  pattern: varchar("pattern", { length: 50 }).default("5x2").notNull(),
+  effectiveFrom: date("effective_from").notNull(),
+  effectiveTo: date("effective_to"),
+  dailyMinutes: integer("daily_minutes").default(504).notNull(), // 8h24 = 504 min
+  weeklyMinutes: integer("weekly_minutes").default(2520).notNull(), // 42h = 2520 min
+  breakMinutes: integer("break_minutes").default(96).notNull(), // 1h36 = 96 min
+  entryTime: time("entry_time").default("08:00").notNull(),
+  breakStart: time("break_start").default("12:00"),
+  breakEnd: time("break_end").default("13:36"),
+  exitTime: time("exit_time").default("18:00").notNull(),
+  workDays: jsonb("work_days").$type<number[]>().default([1, 2, 3, 4, 5]).notNull(),
+  legalBasis: text("legal_basis"),
+  status: varchar("status", { length: 20 }).default("published").notNull(), // draft, published, archived
+  createdById: uuid("created_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const scheduleDayOverrides = pgTable("schedule_day_overrides", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  employeeId: uuid("employee_id").notNull(),
+  overrideDate: date("override_date").notNull(),
+  linkedDate: date("linked_date"),
+  overrideType: varchar("override_type", { length: 50 }).notNull(), // day_off_compensated, day_off_granted, compensatory_work, rest_exchange
+  plannedMinutes: integer("planned_minutes").default(0).notNull(),
+  normalMinutes: integer("normal_minutes").default(504).notNull(),
+  remainingMinutes: integer("remaining_minutes").default(0).notNull(),
+  remainingTreatment: varchar("remaining_treatment", { length: 50 }), // paid_dispensation, future_compensation, hour_bank_debit
+  entryTime: time("entry_time"),
+  breakStart: time("break_start"),
+  breakEnd: time("break_end"),
+  exitTime: time("exit_time"),
+  reason: text("reason").notNull(),
+  collectiveAgreement: text("collective_agreement"),
+  status: varchar("status", { length: 20 }).default("draft").notNull(), // draft, approved, published, cancelled
+  requiresAcknowledgement: boolean("requires_acknowledgement").default(true).notNull(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  createdById: uuid("created_by_id"),
+  approvedById: uuid("approved_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type SchedulePolicy = typeof schedulePolicies.$inferSelect;
+export type NewSchedulePolicy = typeof schedulePolicies.$inferInsert;
+export type ScheduleDayOverride = typeof scheduleDayOverrides.$inferSelect;
+export type NewScheduleDayOverride = typeof scheduleDayOverrides.$inferInsert;

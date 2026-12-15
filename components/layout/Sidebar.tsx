@@ -66,6 +66,7 @@ const adminNavGroup: { title: string; items: NavItem[] } = {
   title: "Administrativo",
   items: [
     { href: "/app/admin", label: "Painel Admin", icon: Shield },
+    { href: "/app/admin/escalas", label: "Gestão de Escalas", icon: CalendarDays },
     { href: "/app/admin/justificativas", label: "Aprovar Justificativas", icon: ClipboardList },
     { href: "/app/admin/relatorios", label: "Relatórios Empresariais", icon: PieChart },
     { href: "/app/admin/banco-horas", label: "Banco de Horas (Empresa)", icon: Wallet },
