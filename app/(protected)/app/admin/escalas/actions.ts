@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { createHash } from "crypto";
+import { eq, desc, and } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { auditLogs } from "@/lib/db/schema";
+import { auditLogs, scheduleDocuments } from "@/lib/db/schema";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
 import { isAdmin } from "@/lib/auth/is-admin";
@@ -383,4 +385,94 @@ export async function acknowledgeScheduleOverrideAction(id: string): Promise<Esc
 
   revalidateAll();
   return { success: true, message: "Ciência / via assinada registrada." };
+}
+
+const ALLOWED_MIME = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+]);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export async function uploadSignedDocumentAction(
+  _prev: EscalaActionState,
+  formData: FormData
+): Promise<EscalaActionState> {
+  const tenantId = await getCurrentTenantId();
+  const user = await getCurrentUser();
+  if (!tenantId || !user || !(await isAdmin())) return { error: "Sem permissão." };
+
+  const overrideId = (formData.get("overrideId") as string | null)?.trim() ?? "";
+  const file = formData.get("file") as File | null;
+  if (!overrideId) return { error: "Alteração inválida." };
+  if (!file || file.size === 0) return { error: "Selecione um arquivo PDF, PNG ou JPG." };
+  if (file.size > MAX_UPLOAD_BYTES) return { error: "Arquivo excede o limite de 5 MB." };
+  if (!ALLOWED_MIME.has(file.type)) {
+    return { error: "Formato inválido. Envie apenas PDF, PNG ou JPG." };
+  }
+
+  const item = await getScheduleOverrideById(tenantId, overrideId);
+  if (!item) return { error: "Alteração não encontrada." };
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const base64 = buffer.toString("base64");
+  const integrityHash = createHash("sha256").update(buffer).digest("hex");
+
+  const db = getDb();
+  const existingDocs = await db
+    .select({ id: scheduleDocuments.id, version: scheduleDocuments.version })
+    .from(scheduleDocuments)
+    .where(and(eq(scheduleDocuments.tenantId, tenantId), eq(scheduleDocuments.overrideId, overrideId)))
+    .orderBy(desc(scheduleDocuments.version));
+
+  const nextVersion = existingDocs.length > 0 ? existingDocs[0].version + 1 : 1;
+
+  await db.transaction(async (tx) => {
+    if (existingDocs.length > 0) {
+      await tx
+        .update(scheduleDocuments)
+        .set({ status: "superseded" })
+        .where(and(eq(scheduleDocuments.tenantId, tenantId), eq(scheduleDocuments.overrideId, overrideId)));
+    }
+
+    const [created] = await tx
+      .insert(scheduleDocuments)
+      .values({
+        tenantId,
+        employeeId: item.employeeId,
+        overrideId,
+        version: nextVersion,
+        documentType: "term_override",
+        status: "signed_uploaded",
+        snapshot: {
+          overrideDate: item.overrideDate,
+          linkedDate: item.linkedDate,
+          overrideType: item.overrideType,
+          plannedMinutes: item.plannedMinutes,
+          remainingMinutes: item.remainingMinutes,
+          reason: item.reason,
+        },
+        integrityHash,
+        signedFileName: file.name,
+        signedFileMime: file.type,
+        signedFileData: base64,
+        uploadedAt: new Date(),
+        uploadedById: user.id,
+        createdById: user.id,
+      })
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      tenantId,
+      userId: user.id,
+      action: "upload_signed_schedule_document",
+      entity: "schedule_documents",
+      entityId: created.id,
+      before: null,
+      after: { overrideId, version: nextVersion, fileName: file.name, integrityHash },
+    });
+  });
+
+  revalidateAll();
+  return { success: true, message: `Via assinada (v${nextVersion}) armazenada com sucesso.` };
 }

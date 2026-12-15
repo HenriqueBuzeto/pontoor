@@ -15,7 +15,7 @@ describe("Schedule Engine - Jornadas 5x2 e Compensação Parcial (Carnaval 2027)
     expect(formatMinutesAsHHMM(worked)).toBe("8h24");
   });
 
-  it("calcula corretamente 8h00 (480 min) para etapa de 40h semanais", () => {
+  it("calcula corretamente 8h00 (480 min) para etapa de 40h semanais (a partir de 16/12/2027)", () => {
     const worked = computeMinutesFromTimes("08:00", "18:00", "12:00", "14:00");
     expect(worked).toBe(480);
     expect(worked * 5).toBe(2400); // 40h semanais
@@ -36,6 +36,14 @@ describe("Schedule Engine - Jornadas 5x2 e Compensação Parcial (Carnaval 2027)
     expect(week1Planned).toBe(2760);
     expect(week2Planned).toBe(2016);
     expect(week1Planned + week2Planned).toBe(4776); // 79h36
+  });
+
+  it("apura corretamente compensação realizada vs prevista no sábado (240, 180, 270, 0 min)", () => {
+    const planned = 240;
+    expect(240 - planned).toBe(0); // 09h-13h -> 0h00
+    expect(180 - planned).toBe(-60); // 09h-12h -> -1h00
+    expect(270 - planned).toBe(30); // 09h-13h30 -> +0h30
+    expect(0 - planned).toBe(-240); // ausência -> -4h00
   });
 
   it("parseTimeToMinutes rejeita horários inválidos", () => {

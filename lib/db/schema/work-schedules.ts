@@ -134,3 +134,25 @@ export type SchedulePolicy = typeof schedulePolicies.$inferSelect;
 export type NewSchedulePolicy = typeof schedulePolicies.$inferInsert;
 export type ScheduleDayOverride = typeof scheduleDayOverrides.$inferSelect;
 export type NewScheduleDayOverride = typeof scheduleDayOverrides.$inferInsert;
+
+export const scheduleDocuments = pgTable("schedule_documents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  employeeId: uuid("employee_id").notNull(),
+  overrideId: uuid("override_id").references(() => scheduleDayOverrides.id, { onDelete: "cascade" }).notNull(),
+  version: integer("version").default(1).notNull(),
+  documentType: varchar("document_type", { length: 50 }).default("term_override").notNull(),
+  status: varchar("status", { length: 30 }).default("issued").notNull(), // issued, awaiting_signature, signed_uploaded, rejected, superseded, cancelled
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  integrityHash: varchar("integrity_hash", { length: 64 }).notNull(),
+  signedFileName: varchar("signed_file_name", { length: 255 }),
+  signedFileMime: varchar("signed_file_mime", { length: 100 }),
+  signedFileData: text("signed_file_data"), // base64 privado, servido apenas via rota autenticada
+  uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
+  uploadedById: uuid("uploaded_by_id"),
+  createdById: uuid("created_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type ScheduleDocument = typeof scheduleDocuments.$inferSelect;
+export type NewScheduleDocument = typeof scheduleDocuments.$inferInsert;

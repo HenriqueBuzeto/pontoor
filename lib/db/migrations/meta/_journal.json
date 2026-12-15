@@ -13,6 +13,30 @@
       "when": 0,
       "tag": "0001_add_password_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "when": 1745400000000,
+      "tag": "0002_add_holidays",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "when": 1746600000000,
+      "tag": "0003_add_vacations",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "when": 1797350000000,
+      "tag": "0004_add_schedule_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "when": 1797360000000,
+      "tag": "0005_add_schedule_documents",
+      "breakpoints": true
     }
   ]
 }
