@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getDb } from "@/lib/db";
+import { auditLogs } from "@/lib/db/schema";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
 import { isAdmin } from "@/lib/auth/is-admin";
@@ -9,7 +11,9 @@ import {
   deleteSchedulePolicy,
   createScheduleOverride,
   getScheduleOverrideById,
+  listScheduleOverrides,
   updateScheduleOverrideStatus,
+  acknowledgeScheduleOverride,
 } from "@/lib/repositories/schedules";
 import {
   computeMinutesFromTimes,
@@ -30,6 +34,31 @@ function revalidateAll() {
   revalidatePath("/app/admin/banco-horas");
   revalidatePath("/app/espelho");
   revalidatePath("/app");
+}
+
+async function logScheduleAudit(
+  tenantId: string,
+  userId: string,
+  action: string,
+  entity: string,
+  entityId: string,
+  oldValues: Record<string, unknown> | null,
+  newValues: Record<string, unknown> | null
+) {
+  try {
+    const db = getDb();
+    await db.insert(auditLogs).values({
+      tenantId,
+      userId,
+      action,
+      entity,
+      entityId,
+      before: oldValues,
+      after: newValues,
+    });
+  } catch (e) {
+    console.error("[escalas] audit log failed", e);
+  }
 }
 
 export async function createSchedulePolicyAction(
@@ -237,6 +266,21 @@ export async function publishScheduleOverrideAction(id: string): Promise<EscalaA
   const item = await getScheduleOverrideById(tenantId, id);
   if (!item) return { error: "Alteração não encontrada." };
 
+  const validation = await validateScheduleOverride({
+    tenantId,
+    employeeId: item.employeeId,
+    overrideDate: String(item.overrideDate).slice(0, 10),
+    linkedDate: item.linkedDate ? String(item.linkedDate).slice(0, 10) : null,
+    overrideType: item.overrideType as "day_off_compensated" | "day_off_granted" | "compensatory_work" | "rest_exchange",
+    plannedMinutes: item.plannedMinutes,
+    remainingTreatment: item.remainingTreatment,
+    collectiveAgreement: item.collectiveAgreement,
+    targetStatus: "published",
+  });
+  if (!validation.validForPublish && validation.errors.some((e) => !e.includes("Já existe"))) {
+    return { error: validation.errors.join(" "), warnings: validation.warnings };
+  }
+
   await updateScheduleOverrideStatus(tenantId, id, "published", user.id);
   await recalculateDay({
     tenantId,
@@ -244,13 +288,40 @@ export async function publishScheduleOverrideAction(id: string): Promise<EscalaA
     date: new Date(`${item.overrideDate}T12:00:00Z`),
   });
 
+  if (item.linkedDate) {
+    const linkedList = await listScheduleOverrides(tenantId, {
+      employeeId: item.employeeId,
+      startDate: String(item.linkedDate).slice(0, 10),
+      endDate: String(item.linkedDate).slice(0, 10),
+    });
+    for (const linked of linkedList) {
+      await updateScheduleOverrideStatus(tenantId, linked.id, "published", user.id);
+    }
+    await recalculateDay({
+      tenantId,
+      employeeId: item.employeeId,
+      date: new Date(`${item.linkedDate}T12:00:00Z`),
+    });
+  }
+
+  await logScheduleAudit(
+    tenantId,
+    user.id,
+    "publish_schedule_override",
+    "schedule_day_overrides",
+    id,
+    { status: item.status },
+    { status: "published", overrideDate: item.overrideDate, linkedDate: item.linkedDate }
+  );
+
   revalidateAll();
   return { success: true, message: "Alteração publicada." };
 }
 
 export async function cancelScheduleOverrideAction(id: string): Promise<EscalaActionState> {
   const tenantId = await getCurrentTenantId();
-  if (!tenantId || !(await isAdmin())) return { error: "Sem permissão." };
+  const user = await getCurrentUser();
+  if (!tenantId || !user || !(await isAdmin())) return { error: "Sem permissão." };
 
   const item = await getScheduleOverrideById(tenantId, id);
   if (!item) return { error: "Alteração não encontrada." };
@@ -262,6 +333,54 @@ export async function cancelScheduleOverrideAction(id: string): Promise<EscalaAc
     date: new Date(`${item.overrideDate}T12:00:00Z`),
   });
 
+  if (item.linkedDate) {
+    const linkedList = await listScheduleOverrides(tenantId, {
+      employeeId: item.employeeId,
+      startDate: String(item.linkedDate).slice(0, 10),
+      endDate: String(item.linkedDate).slice(0, 10),
+    });
+    for (const linked of linkedList) {
+      await updateScheduleOverrideStatus(tenantId, linked.id, "cancelled");
+    }
+    await recalculateDay({
+      tenantId,
+      employeeId: item.employeeId,
+      date: new Date(`${item.linkedDate}T12:00:00Z`),
+    });
+  }
+
+  await logScheduleAudit(
+    tenantId,
+    user.id,
+    "cancel_schedule_override",
+    "schedule_day_overrides",
+    id,
+    { status: item.status },
+    { status: "cancelled" }
+  );
+
   revalidateAll();
   return { success: true, message: "Alteração cancelada." };
+}
+
+export async function acknowledgeScheduleOverrideAction(id: string): Promise<EscalaActionState> {
+  const tenantId = await getCurrentTenantId();
+  const user = await getCurrentUser();
+  if (!tenantId || !user || !(await isAdmin())) return { error: "Sem permissão." };
+
+  const updated = await acknowledgeScheduleOverride(tenantId, id);
+  if (!updated) return { error: "Alteração não encontrada." };
+
+  await logScheduleAudit(
+    tenantId,
+    user.id,
+    "acknowledge_schedule_override",
+    "schedule_day_overrides",
+    id,
+    null,
+    { acknowledgedAt: updated.acknowledgedAt }
+  );
+
+  revalidateAll();
+  return { success: true, message: "Ciência / via assinada registrada." };
 }

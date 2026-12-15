@@ -1,3 +1,6 @@
+import { and, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { periodClosures } from "@/lib/db/schema";
 import { isOnVacation } from "@/lib/repositories/vacations";
 import {
   getEffectiveSchedulePolicyForDate,
@@ -88,6 +91,25 @@ export async function validateScheduleOverride(
   const onVacation = await isOnVacation(input.tenantId, input.employeeId, input.overrideDate);
   if (onVacation) {
     errors.push(`Conflito: colaborador possui férias registradas em ${input.overrideDate}.`);
+  }
+
+  // Proteção de competência fechada (period_closures)
+  const db = getDb();
+  const [closedPeriod] = await db
+    .select({ id: periodClosures.id })
+    .from(periodClosures)
+    .where(
+      and(
+        eq(periodClosures.tenantId, input.tenantId),
+        lte(periodClosures.periodStart, input.overrideDate),
+        gte(periodClosures.periodEnd, input.overrideDate),
+        isNotNull(periodClosures.closedAt),
+        isNull(periodClosures.reopenedAt)
+      )
+    )
+    .limit(1);
+  if (closedPeriod) {
+    errors.push(`Competência fechada: não é permitido alterar escala na data ${input.overrideDate}.`);
   }
 
   const existing = await listScheduleOverrides(input.tenantId, {
