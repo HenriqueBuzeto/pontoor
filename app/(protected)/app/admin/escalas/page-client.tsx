@@ -110,7 +110,7 @@ export function EscalasAdminClient({
   renataRollout: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<"calendario" | "vigencias" | "documentos" | "relatorios">("calendario");
-  const [empId, setEmpId] = useState(selectedEmployeeId);
+  const empId = selectedEmployeeId;
   const [overrideType, setOverrideType] = useState<string>("day_off_compensated");
   const router = useRouter();
   const [offDate, setOffDate] = useState("");
@@ -187,8 +187,16 @@ export function EscalasAdminClient({
   const dayFor = (dateKey: string) => resolveBaseDay(dateKey, findPolicyForDate(dateKey), base);
   const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
   const activePolicy = findPolicyForDate(monthStart);
+  const monthDays = Array.from({length: daysInMonth}, (_, i) => {
+    const key = monthStart.slice(0, 8) + String(i + 1).padStart(2, "0");
+    const ov = overrideByDate.get(key);
+    if (ov?.status === "published") return { minutes: ov.overrideType === "day_off_compensated" || ov.overrideType === "day_off_granted" ? 0 : ov.plannedMinutes, holiday: false };
+    return { minutes: holidaySet.has(key) ? 0 : dayFor(key).minutes, holiday: holidaySet.has(key) };
+  });
+  const monthMinutes = monthDays.reduce((sum, d) => sum + d.minutes, 0);
   const monthTitle = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
   const navigate = (y: number, m: number, employeeId = empId) => {
+    setSelectedDate(""); setOffDate(""); setLinkedDate(""); setPickDate("off");
     const date = new Date(Date.UTC(y, m - 1, 1));
     router.push(`/app/admin/escalas?employeeId=${encodeURIComponent(employeeId)}&month=${date.getUTCMonth()+1}&year=${date.getUTCFullYear()}`, { scroll: false });
   };
@@ -217,15 +225,15 @@ export function EscalasAdminClient({
         </Card>
         <Card className="border-ponto-border">
           <CardContent className="p-4">
-            <p className="text-xs font-medium text-ponto-muted">Vigências publicadas no cadastro</p>
+            <p className="text-xs font-medium text-ponto-muted">Jornada do mês selecionado</p>
             <p className="mt-1 text-2xl font-bold text-ponto-black">
-              {policies.filter((p) => p.status === "published").length}
+              {activePolicy ? fmtMin(activePolicy.weeklyMinutes) : "—"}
             </p>
           </CardContent>
         </Card>
         <Card className="border-ponto-border">
           <CardContent className="p-4">
-            <p className="text-xs font-medium text-ponto-muted">Alterações Publicadas</p>
+            <p className="text-xs font-medium text-ponto-muted">Alterações publicadas no mês</p>
             <p className="mt-1 text-2xl font-bold text-emerald-700">
               {overrides.filter((o) => o.status === "published").length}
             </p>
@@ -233,7 +241,7 @@ export function EscalasAdminClient({
         </Card>
         <Card className="border-ponto-border">
           <CardContent className="p-4">
-            <p className="text-xs font-medium text-ponto-muted">Rascunhos Pendentes</p>
+            <p className="text-xs font-medium text-ponto-muted">Rascunhos no mês</p>
             <p className="mt-1 text-2xl font-bold text-amber-600">
               {overrides.filter((o) => o.status === "draft").length}
             </p>
@@ -301,7 +309,7 @@ export function EscalasAdminClient({
                 <select id="schedule-employee"
                   name="employeeId"
                   value={empId}
-                  onChange={(e) => { setEmpId(e.target.value); setSelectedDate(""); setOffDate(""); setLinkedDate(""); setPickDate("off"); }}
+                  onChange={(e) => { setSelectedDate(""); setOffDate(""); setLinkedDate(""); setPickDate("off"); navigate(year, month, e.target.value); }}
                   className="h-10 min-w-0 flex-1 rounded-lg border border-ponto-border bg-white px-3 text-sm"
                 >
                   {employees.map((e) => (
@@ -326,6 +334,7 @@ export function EscalasAdminClient({
               </div>}
             </CardHeader>
             <CardContent className="p-3 sm:p-4">
+              <div className="mb-4 grid grid-cols-3 gap-2 rounded-xl border border-ponto-border bg-slate-50 p-3 text-center"><div><p className="text-xs text-ponto-muted">Horas previstas</p><p className="text-lg font-bold">{fmtMin(monthMinutes)}</p></div><div><p className="text-xs text-ponto-muted">Dias de trabalho</p><p className="text-lg font-bold">{monthDays.filter(d => d.minutes > 0).length}</p></div><div><p className="text-xs text-ponto-muted">Feriados sem trabalho</p><p className="text-lg font-bold">{monthDays.filter(d => d.holiday).length}</p></div></div>
               <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ponto-muted">
                 {[
                   ["bg-orange-400", "Jornada normal"], ["bg-slate-300", "Repouso"], ["bg-sky-400", "Feriado"],
@@ -402,6 +411,7 @@ export function EscalasAdminClient({
             <CardContent className="p-4">
               <form action={overrideAction} className="space-y-3">
                 <input type="hidden" name="employeeId" value={empId} />
+                <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-900"><p className="font-semibold">{employee?.name ?? "Selecione um colaborador"}</p><p className="mt-1">{pickDate === "linked" && hasCompensation ? "Próximo passo: selecione o dia de trabalho compensatório." : "Selecione a data da folga no calendário ou no campo abaixo."}</p></div>
 
                 {overrideState?.error && (
                   <div className="rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
@@ -520,10 +530,10 @@ export function EscalasAdminClient({
                   <p className="mt-2 text-xs text-ponto-muted">Horas previstas, não realizadas. A publicação depende das regras e autorizações aplicáveis.</p>
                 </div>}
                 <div className="flex gap-2 pt-2">
-                  <Button type="submit" name="targetStatus" value="draft" disabled={!empId || (hasCompensation && (!timeValid || !linkedDate || linkedDate === offDate))} variant="secondary" size="sm" className="flex-1">
+                  <Button type="submit" name="targetStatus" value="draft" disabled={!empId || !offDate || (hasCompensation && (!timeValid || !linkedDate || linkedDate === offDate))} variant="secondary" size="sm" className="flex-1">
                     Salvar Rascunho
                   </Button>
-                  <Button type="submit" name="targetStatus" value="published" disabled={!empId || (hasCompensation && (!timeValid || !linkedDate || linkedDate === offDate))} size="sm" className="flex-1">
+                  <Button type="submit" name="targetStatus" value="published" disabled={!empId || !offDate || (hasCompensation && (!timeValid || !linkedDate || linkedDate === offDate))} size="sm" className="flex-1">
                     Publicar Escala
                   </Button>
                 </div>
