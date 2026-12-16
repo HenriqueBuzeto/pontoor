@@ -13,6 +13,8 @@ import { listAdjustments } from "@/lib/repositories/adjustments";
 import { listScheduleOverrides } from "@/lib/repositories/schedules";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
+import { loadExpectedSchedule } from "@/lib/services/expected-schedule";
+import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -506,6 +508,7 @@ export async function GET(req: NextRequest) {
     getNationalHolidaySet(year),
   ]);
 
+  const expectedSchedule = await loadExpectedSchedule(tenantId,startKey,endKey,employee.id);
   const holidaySet = new Set<string>();
   for (const h of manualHolidays ?? []) {
     holidaySet.add(String(h.date).slice(0, 10));
@@ -632,19 +635,20 @@ export async function GET(req: NextRequest) {
 
     const calc = calcsByKey.get(key);
     const isHoliday = holidaySet.has(key);
-    const expected = isHoliday ? 0 : Number(calc?.expectedMinutes ?? expectedMinutesForDay(key));
+    const publishedOverride = overrideMap.get(key);
+    const expected = isHoliday ? 0 : Number(calc?.expectedMinutes ?? expectedSchedule(employee.id,key,expectedMinutesForDay(key)));
     const weekday = weekdayForKey(key);
     const isSaturday = weekday === 6;
 
     const hasAnyEntry = dayEntries.length > 0;
-    const hasRequiredBreak = !!(breakStartHHMM && breakEndHHMM);
-    const mainComplete = isSaturday || !hasRequiredBreak
+    const isCompensatory = publishedOverride?.overrideType === "compensatory_work";
+    const hasRequiredBreak = isCompensatory ? !!(publishedOverride.breakStart && publishedOverride.breakEnd) : !isSaturday && !!(breakStartHHMM && breakEndHHMM);
+    const mainComplete = !hasRequiredBreak
       ? !!(ent1 && sai1)
       : !!(ent1 && saiAlmoco && voltaAlmoco && sai1);
 
     const isJustified = justifiedMap.has(key);
     const justifiedType = justifiedMap.get(key);
-    const publishedOverride = overrideMap.get(key);
     const isOverrideDayOff =
       publishedOverride?.overrideType === "day_off_compensated" ||
       publishedOverride?.overrideType === "day_off_granted";
@@ -723,9 +727,9 @@ export async function GET(req: NextRequest) {
     if (isJustified) {
       obs = justifiedType === "day_off" ? "Folga" : justifiedType === "vacation" ? "Férias" : "Atestado";
     } else if (isOverrideDayOff) {
-      obs = "Folga autorizada";
+      obs = publishedOverride && isSaturdayRotation(publishedOverride.reason) ? "Folga de rodízio" : "Folga autorizada";
     } else if (publishedOverride?.overrideType === "compensatory_work") {
-      obs = "Trabalho compensatório";
+      obs = isSaturdayRotation(publishedOverride.reason) ? "Sábado de rodízio" : "Trabalho compensatório";
     } else if (isHoliday) {
       obs = "Feriado";
     } else if (dayEntries.some((e) => e.source === "manual_adjustment")) {

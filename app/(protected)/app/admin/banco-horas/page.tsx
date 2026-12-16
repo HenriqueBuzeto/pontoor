@@ -3,6 +3,7 @@ import { listDailyCalculationsByTenant } from "@/lib/repositories/time-calculati
 import { listAdjustments } from "@/lib/repositories/adjustments";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
+import { loadExpectedSchedule } from "@/lib/services/expected-schedule";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 function formatMinutes(m: number) {
@@ -52,6 +53,7 @@ export default async function AdminBancoHorasPage({ searchParams }: { searchPara
     getNationalHolidaySet(year),
   ]);
 
+  const expectedSchedule = await loadExpectedSchedule(tenantId,startKey,endKey);
   const holidaySet = new Set<string>();
   for (const h of manualHolidays ?? []) {
     holidaySet.add(String(h.date).slice(0, 10));
@@ -145,7 +147,7 @@ export default async function AdminBancoHorasPage({ searchParams }: { searchPara
           ? 0
           : rawBalance;
       } else {
-        const expectedMinutes = isHoliday ? 0 : currentDate.getDay() === 6 ? 4 * 60 : 8 * 60;
+        const expectedMinutes = isHoliday ? 0 : expectedSchedule(employeeId,key,currentDate.getDay() === 6 ? 240 : 480);
         const shouldCountAsAbsence =
           isPastDay && !isFutureDay && !isJustifiedDay && expectedMinutes > 0;
         dayBalance = shouldCountAsAbsence ? -expectedMinutes : 0;

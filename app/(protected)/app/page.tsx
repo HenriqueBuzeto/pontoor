@@ -10,6 +10,7 @@ import {
 import { getEmployeeById } from "@/lib/repositories/employees";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
+import { loadExpectedSchedule } from "@/lib/services/expected-schedule";
 import { AppWelcomeHero } from "@/components/app/AppWelcomeHero";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import Link from "next/link";
@@ -89,6 +90,7 @@ export default async function AppHomePage() {
       getNationalHolidaySet(year),
     ]);
 
+    const expectedSchedule = await loadExpectedSchedule(tenantId,startKey,endKey,employeeId);
     const holidaySet = new Set<string>();
     for (const h of manualHolidays ?? []) {
       const key = String(h.date).slice(0, 10);
@@ -157,7 +159,7 @@ export default async function AppHomePage() {
             ? 0
             : rawBalance;
         } else {
-          const expectedMinutes = isHoliday ? 0 : currentDate.getDay() === 6 ? 4 * 60 : 8 * 60;
+          const expectedMinutes = isHoliday ? 0 : expectedSchedule(employeeId,key,currentDate.getDay() === 6 ? 240 : 480);
           const isPastDay =
             currentDate <
             new Date(
@@ -215,7 +217,7 @@ export default async function AppHomePage() {
           : rawBalance;
       } else {
         // sem cálculo, tratamos como dia sem marcação
-        expectedMinutes = isHoliday || date.getDay() === 0 ? 0 : date.getDay() === 6 ? 4 * 60 : 8 * 60;
+        expectedMinutes = isHoliday || date.getDay() === 0 ? 0 : expectedSchedule(employeeId,key,date.getDay() === 6 ? 240 : 480);
         workedMinutes = 0;
         balanceMinutes = 0; // gráfico mostra apenas horas reais; débito entra no card consolidado
       }
