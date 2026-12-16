@@ -452,7 +452,7 @@ export async function uploadSignedDocumentAction(
         documentType: "term_override",
         status: "signed_uploaded",
         snapshot: {
-          unitAtUpload: unitAtUpload ? {id:unitAtUpload.id,name:unitAtUpload.name,city:unitAtUpload.city,state:unitAtUpload.state} : null,
+          unitAtUpload: unitAtUpload ? {id:unitAtUpload.id,name:unitAtUpload.name,city:unitAtUpload.city,state:unitAtUpload.state,cnpj:unitAtUpload.cnpj} : null,
           overrideDate: item.overrideDate,
           linkedDate: item.linkedDate,
           overrideType: item.overrideType,

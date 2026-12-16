@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workSchedules, branches, employees } from "@/lib/db/schema";
 import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   const formato = (search.get("formato") ?? "csv").toLowerCase();
 
   const [units, tenant, policies, overrides] = await Promise.all([
-    getDb().select({id:branches.id,name:branches.name}).from(branches).where(eq(branches.tenantId,tenantId)),
+    getDb().select({id:branches.id,name:branches.name,cnpj:sql<string | null>`to_jsonb(${branches})->>'cnpj'`}).from(branches).where(eq(branches.tenantId,tenantId)),
     getTenantById(tenantId),
     listSchedulePolicies(tenantId),
     listScheduleOverrides(tenantId, {
@@ -54,8 +54,9 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  const unitNames = new Map(units.map(u=>[u.id,u.name]));
-  const unitLabel = (id: string | null | undefined) => unitNames.get(id ?? "") ?? "Não cadastrada";
+  const unitMap = new Map(units.map(u=>[u.id,u]));
+  const unitLabel = (id: string | null | undefined) => unitMap.get(id ?? "")?.name ?? "Não cadastrada";
+  const unitCnpj = (id: string | null | undefined) => { const unit = unitMap.get(id ?? ""); return unit ? (unit.cnpj || "Não cadastrado") : (tenant?.document || "Não cadastrado"); };
   if (tipo === "individual" && formato === "html") {
     const employee = employeeId ? await getEmployeeById(tenantId, employeeId) : null;
     if (!employee) return new Response("Colaborador não encontrado.", { status: 404 });
@@ -116,7 +117,7 @@ export async function GET(req: NextRequest) {
 <style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left}th{background:#f3f4f6}.sigs{display:flex;justify-content:space-between;margin-top:40px;gap:32px}.sig{flex:1;border-top:1px solid #374151;text-align:center;padding-top:6px}</style>
 </head><body>
 <h2>Escala Mensal Individual — ${String(month).padStart(2, "0")}/${year}</h2>
-<p><strong>Empresa:</strong> ${escapeHtml(tenant?.name)} | <strong>Unidade cadastrada:</strong> ${escapeHtml(unitLabel(employee.branchId))}<br/><strong>Colaborador:</strong> ${escapeHtml(employee.name)} (${escapeHtml(employee.registration)})</p>
+<p><strong>Empresa:</strong> ${escapeHtml(tenant?.name)} | <strong>Unidade cadastrada:</strong> ${escapeHtml(unitLabel(employee.branchId))} | <strong>${employee.branchId ? "CNPJ da unidade" : "CNPJ da empresa"}:</strong> ${escapeHtml(unitCnpj(employee.branchId))}<br/><strong>Colaborador:</strong> ${escapeHtml(employee.name)} (${escapeHtml(employee.registration)})</p>
 <table><thead><tr><th>Data</th><th>Classificação</th><th>Jornada Prevista</th><th>Observação</th></tr></thead><tbody>${rowsHtml}</tbody>
 <tfoot><tr><th colspan="2">Total Previsto no Mês</th><th colspan="2">${fmtMin(totalPlanned)}</th></tr></tfoot></table>
 <div class="sigs"><div class="sig">Assinatura do Colaborador</div><div class="sig">Responsável pela Empresa</div></div>
@@ -136,6 +137,7 @@ export async function GET(req: NextRequest) {
     "Colaborador",
     "Matrícula",
     "Unidade cadastrada",
+    "CNPJ (unidade ou empresa sem unidade)",
     "Data",
     "Tipo",
     "Data Vinculada",
@@ -152,6 +154,7 @@ export async function GET(req: NextRequest) {
       emp?.name ?? o.employeeId,
       emp?.registration ?? "—",
       unitLabel(emp?.branchId),
+      unitCnpj(emp?.branchId),
       fmtDateBR(String(o.overrideDate)),
       isSaturdayRotation(o.reason) ? (o.overrideType === "compensatory_work" ? "Sábado de rodízio" : "Folga de rodízio") : o.overrideType,
       o.linkedDate ? fmtDateBR(String(o.linkedDate)) : "—",

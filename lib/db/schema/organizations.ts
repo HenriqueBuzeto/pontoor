@@ -13,6 +13,7 @@ export const branches = pgTable("branches", {
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   code: varchar("code", { length: 50 }),
+  cnpj: varchar("cnpj", { length: 18 }),
   address: text("address"),
   city: varchar("city", { length: 100 }),
   state: varchar("state", { length: 2 }),

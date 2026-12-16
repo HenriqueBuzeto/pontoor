@@ -161,6 +161,8 @@ function dateToDateKey(input: unknown) {
 function buildHtml(params: {
   tenantName: string;
   unitName: string;
+  fiscalDocument: string;
+  fiscalDocumentLabel: string;
   employeeName: string;
   employeeRegistration: string;
   employeeCpf: string;
@@ -331,6 +333,7 @@ function buildHtml(params: {
       <div class="kv">
         <div class="k">Colaborador:</div><div class="v"><strong>${escapeHtml(params.employeeName)}</strong> (Mat: ${escapeHtml(params.employeeRegistration)})</div>
         <div class="k">Unidade cadastrada:</div><div class="v">${escapeHtml(params.unitName)}</div>
+        <div class="k">${escapeHtml(params.fiscalDocumentLabel)}:</div><div class="v">${escapeHtml(params.fiscalDocument)}</div>
         <div class="k">CPF / Depto:</div><div class="v">${escapeHtml(params.employeeCpf)} • ${escapeHtml(params.departmentLabel)}</div>
       </div>
       <div style="font-size: 8px; border-left: 1px solid #e2e8f0; padding-left: 8px;">
@@ -803,6 +806,8 @@ export async function GET(req: NextRequest) {
   const html = buildHtml({
     tenantName: tenant?.name ?? "Tenant",
     unitName: unit?.name ?? "Não cadastrada",
+    fiscalDocument: unit ? (unit.cnpj || "Não cadastrado") : (tenant?.document || "Não cadastrado"),
+    fiscalDocumentLabel: unit ? "CNPJ da unidade" : "CNPJ da empresa",
     employeeName: employee.name,
     employeeRegistration: employee.registration,
     employeeCpf: maskCpf(employee.cpf),

@@ -67,8 +67,8 @@ export async function GET(req: NextRequest) {
 <body>
   <div class="box">
     <h1>${rotation ? "Termo Individual de Rodízio de Sábados e Folga Semanal" : "Termo de Alteração de Escala e Ciência do Colaborador"}</h1>
-    <p><strong>Empresa:</strong> ${esc(tenant?.name)} &nbsp;|&nbsp; <strong>CNPJ:</strong> ${esc(tenant?.document)}</p>
-    <p><strong>Unidade cadastrada:</strong> ${esc(unit?.name ?? "Não cadastrada")}</p>
+    <p><strong>Empresa:</strong> ${esc(tenant?.name)}</p>
+    <p><strong>Unidade cadastrada:</strong> ${esc(unit?.name ?? "Não cadastrada")} &nbsp;|&nbsp; <strong>${unit ? "CNPJ da unidade" : "CNPJ da empresa"}:</strong> ${esc(unit ? (unit.cnpj || "Não cadastrado") : (tenant?.document || "Não cadastrado"))}</p>
     <p><strong>Colaborador:</strong> ${esc(employee?.name)} &nbsp;|&nbsp; <strong>Matrícula:</strong> ${esc(employee?.registration)}</p>
 
     <p>A empresa comunica previamente a alteração excepcional da escala de trabalho do colaborador, conforme as datas e condições abaixo, observados os requisitos legais e o instrumento coletivo ou acordo aplicável.</p>

@@ -37,6 +37,12 @@
       "when": 1797360000000,
       "tag": "0005_add_schedule_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "when": 1797365000000,
+      "tag": "0006_add_branch_cnpj",
+      "breakpoints": true
     }
   ]
 }

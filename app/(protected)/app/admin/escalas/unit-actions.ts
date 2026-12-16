@@ -35,7 +35,7 @@ export async function configureRenataUnitsAction(_prev: EscalaActionState, form:
         throw new UnitSetupError("A lista de colaboradores mudou. Atualize a página e confira a distribuição.");
       if (!chosen.size || chosen.size >= staff.length || [...chosen].some(id=>!staff.some(e=>e.id===id)))
         throw new UnitSetupError("Selecione os colaboradores de Jaborandi; os demais ficarão em Colina.");
-      const existing = await tx.select().from(branches).where(eq(branches.tenantId,tenantId)).for("update");
+      const existing = await tx.select({id:branches.id,name:branches.name,code:branches.code,city:branches.city,state:branches.state,active:branches.active}).from(branches).where(eq(branches.tenantId,tenantId)).for("update");
       const ids: Record<string,string> = {};
       for (const config of configs) {
         const matches = existing.filter(b => normalize(b.code)===config.key || normalize(b.name)===normalize(config.name) || normalize(b.name)===config.key);
