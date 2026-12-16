@@ -31,9 +31,10 @@ export type PolicyView = {
 
 export function isRenataRollout(tenant: { slug: string; name: string } | null | undefined) {
   if (!tenant) return false;
-  const name = tenant.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-  return tenant.slug === "otica-renata" || tenant.slug.startsWith("otica-renata-") ||
-    name === "otica renata" || name === "otica renata - colina" || name === "otica renata - jaborandi";
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const name = normalize(tenant.name);
+  const slug = normalize(tenant.slug);
+  return [name, slug].some(value => value === "otica renata" || value.startsWith("otica renata "));
 }
 
 function inMinutes(value: number | null | undefined, fallback: number) {
