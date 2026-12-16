@@ -3,9 +3,7 @@ import { getCurrentUser } from "@/lib/auth/server";
 import { listAdjustments } from "@/lib/repositories/adjustments";
 import { listTimeEntriesByEmployee } from "@/lib/repositories/time-entry";
 import {
-  getDailyCalculationByEmployeeAndDate,
   listDailyCalculationsByEmployee,
-  sumBalanceMinutesByEmployeeInRange,
 } from "@/lib/repositories/time-calculations";
 import { getEmployeeById } from "@/lib/repositories/employees";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
@@ -44,9 +42,6 @@ export default async function AppHomePage() {
     const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     const start = new Date(end);
     start.setDate(end.getDate() - 6); // últimos 7 dias
-
-    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    const tomorrowKey = tomorrow.toISOString().slice(0, 10);
 
     const [adjustments, recentEntries] = await Promise.all([
       listAdjustments(tenantId, { status: "pending", employeeId, limit: 20 }),

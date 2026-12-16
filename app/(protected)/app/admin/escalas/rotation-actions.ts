@@ -105,7 +105,7 @@ export async function saveSaturdayRotationAction(_prev: EscalaActionState, form:
       for (const item of affected) {
         const [calc] = await tx.select().from(timeCalculations).where(and(eq(timeCalculations.tenantId,tenantId),eq(timeCalculations.employeeId,item.employeeId),eq(timeCalculations.date,item.date))).limit(1);
         if (!calc) continue;
-        if (calc.workedMinutes > 0) throw new RotationError("Já existem horas apuradas em uma das datas. Use o fluxo de tratamento de ponto.");
+        if ((calc.workedMinutes ?? 0) > 0) throw new RotationError("Já existem horas apuradas em uma das datas. Use o fluxo de tratamento de ponto.");
         let expected = dayFor(item.employeeId,item.date).minutes;
         if (operation === "published" && item.employeeId === employeeId) {
           if (item.date === dayOff) expected = 0;
