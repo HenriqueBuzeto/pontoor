@@ -21,6 +21,7 @@ import {
   computeMinutesFromTimes,
   validateScheduleOverride,
 } from "@/lib/services/schedule-engine";
+import { isSaturdayRotation, ROTATION_PREFIX } from "@/lib/services/saturday-rotation";
 import { recalculateDay } from "@/lib/services/time-calculation";
 
 export type EscalaActionState = {
@@ -155,6 +156,7 @@ export async function createScheduleOverrideAction(
 
   if (!employeeId) return { error: "Selecione o colaborador." };
   if (!reason) return { error: "Informe o motivo da alteração." };
+  if (reason.startsWith(ROTATION_PREFIX)) return { error: "Use a aba Rodízio de sábados para essa programação." };
 
   const plannedMinutes =
     overrideType === "day_off_granted"
@@ -268,6 +270,7 @@ export async function publishScheduleOverrideAction(id: string): Promise<EscalaA
 
   const item = await getScheduleOverrideById(tenantId, id);
   if (!item) return { error: "Alteração não encontrada." };
+  if (isSaturdayRotation(item.reason)) return { error: "Publique o rodízio pela aba Rodízio de sábados." };
 
   const validation = await validateScheduleOverride({
     tenantId,
@@ -329,6 +332,7 @@ export async function cancelScheduleOverrideAction(id: string): Promise<EscalaAc
   const item = await getScheduleOverrideById(tenantId, id);
   if (!item) return { error: "Alteração não encontrada." };
 
+  if (isSaturdayRotation(item.reason)) return { error: "Cancele o rodízio pela aba Rodízio de sábados." };
   await updateScheduleOverrideStatus(tenantId, id, "cancelled");
   await recalculateDay({
     tenantId,
@@ -450,6 +454,13 @@ export async function uploadSignedDocumentAction(
           linkedDate: item.linkedDate,
           overrideType: item.overrideType,
           plannedMinutes: item.plannedMinutes,
+          normalMinutes: item.normalMinutes,
+          entryTime: item.entryTime,
+          exitTime: item.exitTime,
+          breakStart: item.breakStart,
+          breakEnd: item.breakEnd,
+          collectiveAgreement: item.collectiveAgreement,
+          remainingTreatment: item.remainingTreatment,
           remainingMinutes: item.remainingMinutes,
           reason: item.reason,
         },

@@ -3,6 +3,7 @@ import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { getTenantById } from "@/lib/repositories/tenants";
 import { getEmployeeById } from "@/lib/repositories/employees";
+import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 import { getScheduleOverrideById } from "@/lib/repositories/schedules";
 
 function fmtDateBR(iso?: string | null) {
@@ -39,6 +40,11 @@ export async function GET(req: NextRequest) {
   if (!override) return new Response("Alteração não encontrada.", { status: 404 });
   const employee = await getEmployeeById(tenantId, override.employeeId);
 
+  const rotation = isSaturdayRotation(override.reason);
+  const offDate = override.overrideType === "compensatory_work" ? override.linkedDate : override.overrideDate;
+  const workDate = override.overrideType === "compensatory_work" ? override.overrideDate : override.linkedDate;
+  const esc = (value: unknown) => String(value ?? "—").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/\x27/g,"&#39;");
+  const time = (value: string | null) => value ? value.slice(0,5) : "—";
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -59,28 +65,30 @@ export async function GET(req: NextRequest) {
 </head>
 <body>
   <div class="box">
-    <h1>Termo de Alteração de Escala e Ciência do Colaborador</h1>
-    <p><strong>Empresa:</strong> ${tenant?.name ?? "—"} &nbsp;|&nbsp; <strong>CNPJ:</strong> ${tenant?.document ?? "—"}</p>
-    <p><strong>Colaborador:</strong> ${employee?.name ?? "—"} &nbsp;|&nbsp; <strong>Matrícula:</strong> ${employee?.registration ?? "—"}</p>
+    <h1>${rotation ? "Termo Individual de Rodízio de Sábados e Folga Semanal" : "Termo de Alteração de Escala e Ciência do Colaborador"}</h1>
+    <p><strong>Empresa:</strong> ${esc(tenant?.name)} &nbsp;|&nbsp; <strong>CNPJ:</strong> ${esc(tenant?.document)}</p>
+    <p><strong>Colaborador:</strong> ${esc(employee?.name)} &nbsp;|&nbsp; <strong>Matrícula:</strong> ${esc(employee?.registration)}</p>
 
     <p>A empresa comunica previamente a alteração excepcional da escala de trabalho do colaborador, conforme as datas e condições abaixo, observados os requisitos legais e o instrumento coletivo ou acordo aplicável.</p>
 
+    ${rotation ? `<p>Programação individual de rodízio 5x2: o trabalho de sábado substitui uma jornada de segunda a sexta da mesma semana, mantendo o domingo como repouso e sem diferença de horas prevista.</p>` : ""}
     <table>
-      <tr><th>Data principal (${override.overrideType === "compensatory_work" ? "Trabalho compensatório" : "Folga"})</th><td>${fmtDateBR(override.overrideDate)}</td></tr>
+      ${rotation ? `<tr><th>Sábado de trabalho</th><td>${fmtDateBR(workDate)}</td></tr><tr><th>Folga integral vinculada</th><td>${fmtDateBR(offDate)}</td></tr><tr><th>Entrada / saída</th><td>${time(override.entryTime)} às ${time(override.exitTime)}</td></tr><tr><th>Intervalo de almoço</th><td>${time(override.breakStart)} às ${time(override.breakEnd)} — 1h36</td></tr><tr><th>Jornada efetiva prevista no sábado</th><td>8h24 (504 minutos)</td></tr><tr><th>Jornada dispensada no dia de folga</th><td>8h24 — folga integral remunerada</td></tr><tr><th>Diferença de jornada prevista</th><td>0h00 — sem débito ou abono adicional previsto</td></tr><tr><th>Repouso de domingo</th><td>Mantido</td></tr>` : `<tr><th>Data principal (${override.overrideType === "compensatory_work" ? "Trabalho compensatório" : "Folga"})</th><td>${fmtDateBR(override.overrideDate)}</td></tr>
       <tr><th>Data vinculada</th><td>${fmtDateBR(override.linkedDate)}</td></tr>
       <tr><th>Horários programados</th><td>${override.entryTime ? `${String(override.entryTime).slice(0, 5)} às ${String(override.exitTime ?? "").slice(0, 5)}` : "Folga integral"}</td></tr>
       <tr><th>Jornada prevista</th><td>${fmtMin(override.plannedMinutes)} (Habitual: ${fmtMin(override.normalMinutes)})</td></tr>
       ${override.remainingMinutes > 0 ? `<tr><th>Diferença (Compensação parcial)</th><td>${fmtMin(override.remainingMinutes)} — ${TREATMENT_LABEL[override.remainingTreatment ?? ""] ?? "A definir"}</td></tr>` : ""}
-      <tr><th>Motivo</th><td>${override.reason}</td></tr>
-      <tr><th>Fundamento / Instrumento Coletivo</th><td>${override.collectiveAgreement ?? "Acordo individual / legislação vigente"}</td></tr>
-      <tr><th>Situação</th><td>${override.status === "published" ? "Publicada" : "Rascunho"}</td></tr>
+      `}
+      <tr><th>Motivo</th><td>${esc(override.reason)}</td></tr>
+      <tr><th>Fundamento / Instrumento Coletivo</th><td>${esc(override.collectiveAgreement ?? "Não informado; observar o regime aplicável")}</td></tr>
+      <tr><th>Situação</th><td>${override.status === "published" ? "Publicada" : override.status === "cancelled" ? "Cancelada / substituída — histórico" : "Rascunho — não publicado"}</td></tr>
     </table>
 
     <p>Declaro ter recebido ciência da programação acima. Este documento não implica renúncia a direitos trabalhistas nem substitui instrumento coletivo ou acordo exigido pela legislação.</p>
 
     <div class="sigs">
-      <div class="sig">Assinatura do Colaborador<br/>${employee?.name ?? ""}</div>
-      <div class="sig">Responsável pela Empresa<br/>${tenant?.name ?? ""}</div>
+      <div class="sig">Assinatura do Colaborador<br/>${esc(employee?.name)}</div>
+      <div class="sig">Responsável pela Empresa<br/>${esc(tenant?.name)}</div>
     </div>
 
     <div class="meta">

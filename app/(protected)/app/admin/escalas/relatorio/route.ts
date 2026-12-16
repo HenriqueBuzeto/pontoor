@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workSchedules } from "@/lib/db/schema";
+import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 import { isRenataRollout, resolveSchedulePolicy, resolveBaseDay } from "@/lib/services/schedule-policy";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
@@ -89,17 +90,21 @@ export async function GET(req: NextRequest) {
       }
       if (ov && ov.status === "published") {
         if (ov.overrideType === "day_off_compensated" || ov.overrideType === "day_off_granted") {
-          tipoDia = "Folga Autorizada";
+          tipoDia = isSaturdayRotation(ov.reason) ? "Folga de rodízio" : "Folga Autorizada";
           previsto = 0;
           obs = ov.reason;
         } else {
-          tipoDia = "Trabalho Compensatório";
+          tipoDia = isSaturdayRotation(ov.reason) ? "Sábado de rodízio" : "Trabalho Compensatório";
           previsto = ov.plannedMinutes;
           obs = ov.reason;
         }
       }
+      if (ov?.status === "published" && isSaturdayRotation(ov.reason)) {
+        obs += ` | Data vinculada: ${ov.linkedDate ? fmtDateBR(ov.linkedDate) : "—"} | ${ov.overrideType === "compensatory_work" ? `Horários: ${ov.entryTime?.slice(0,5)}–${ov.exitTime?.slice(0,5)}; almoço ${ov.breakStart?.slice(0,5)}–${ov.breakEnd?.slice(0,5)}` : "Folga integral de 8h24"}`;
+      }
       totalPlanned += previsto;
-      return `<tr><td>${fmtDateBR(key)}</td><td>${tipoDia}</td><td>${fmtMin(previsto)}</td><td>${obs}</td></tr>`;
+      const esc = (s: string) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      return `<tr><td>${fmtDateBR(key)}</td><td>${tipoDia}</td><td>${fmtMin(previsto)}</td><td>${esc(obs)}</td></tr>`;
     }).join("");
 
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><title>Escala Mensal Individual</title>
@@ -128,6 +133,7 @@ export async function GET(req: NextRequest) {
     "Data",
     "Tipo",
     "Data Vinculada",
+    "Entrada", "Início almoço", "Fim almoço", "Saída",
     "Previsto (min)",
     "Restante (min)",
     "Status",
@@ -140,8 +146,9 @@ export async function GET(req: NextRequest) {
       emp?.name ?? o.employeeId,
       emp?.registration ?? "—",
       fmtDateBR(String(o.overrideDate)),
-      o.overrideType,
+      isSaturdayRotation(o.reason) ? (o.overrideType === "compensatory_work" ? "Sábado de rodízio" : "Folga de rodízio") : o.overrideType,
       o.linkedDate ? fmtDateBR(String(o.linkedDate)) : "—",
+      o.entryTime ?? "", o.breakStart ?? "", o.breakEnd ?? "", o.exitTime ?? "",
       String(o.plannedMinutes),
       String(o.remainingMinutes),
       o.status,

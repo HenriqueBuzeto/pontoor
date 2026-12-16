@@ -1,11 +1,10 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { scheduleDocuments, workSchedules } from "@/lib/db/schema";
+import { scheduleDocuments, workSchedules, employees as employeeTable, branches } from "@/lib/db/schema";
 import { getTenantById } from "@/lib/repositories/tenants";
 import { isRenataRollout } from "@/lib/services/schedule-policy";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
-import { listEmployees } from "@/lib/repositories/employees";
 import { listSchedulePolicies, listScheduleOverrides } from "@/lib/repositories/schedules";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
@@ -51,11 +50,11 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
   const endKey = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
   const db = getDb();
-  const [{ list: employees }, policies, overrides, manualHolidays, nationalHolidays, docs, baseSchedules] =
+  const [employees, policies, overrides, manualHolidays, nationalHolidays, docs, baseSchedules, units] =
     await Promise.all([
-      listEmployees(tenantId, { page: 1, status: "active" }),
+      db.select().from(employeeTable).where(and(eq(employeeTable.tenantId, tenantId), eq(employeeTable.status, "active"), isNull(employeeTable.deletedAt))).orderBy(employeeTable.name),
       listSchedulePolicies(tenantId),
-      listScheduleOverrides(tenantId),
+      listScheduleOverrides(tenantId, { includeCancelled: true }),
       listHolidaysByRange(tenantId, startKey, endKey),
       getNationalHolidaySet(year),
       db
@@ -71,6 +70,7 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
         .where(eq(scheduleDocuments.tenantId, tenantId))
         .orderBy(desc(scheduleDocuments.version)),
       db.select().from(workSchedules).where(eq(workSchedules.tenantId, tenantId)),
+      db.select({id: branches.id, name: branches.name, city: branches.city}).from(branches).where(eq(branches.tenantId, tenantId)),
     ]);
 
   const selectedEmployeeId = employees.some(e => e.id === params.employeeId) ? params.employeeId! : employees[0]?.id || "";
@@ -100,8 +100,10 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
           name: e.name,
           registration: e.registration,
           workScheduleId: e.workScheduleId,
+          branchId: e.branchId,
         }))}
         baseSchedules={baseSchedules.map(s => ({ id: s.id, type: s.type, dailyHours: s.dailyHours, weeklyHours: s.weeklyHours, workDays: s.workDays, entryTime: s.entryTime, exitTime: s.exitTime, breakStart: s.breakStart, breakEnd: s.breakEnd, breakMinutes: s.breakMinutes }))}
+        units={units}
         renataRollout={renataRollout}
         selectedEmployeeId={selectedEmployeeId}
         year={year}

@@ -2,6 +2,8 @@
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SaturdayRotationPanel } from "./rotation-panel";
+import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 import { resolveSchedulePolicy, resolveBaseDay, type BaseSchedule } from "@/lib/services/schedule-policy";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,7 @@ import {
   Users,
 } from "lucide-react";
 
-type EmployeeItem = { id: string; name: string; registration: string; workScheduleId: string | null };
+type EmployeeItem = { id: string; name: string; registration: string; workScheduleId: string | null; branchId: string | null };
 type PolicyItem = {
   id: string;
   workScheduleId: string | null;
@@ -92,7 +94,8 @@ export function EscalasAdminClient({
   year,
   month,
   policies,
-  overrides,
+  overrides: allOverrides,
+  units,
   holidayKeys,
   documents,
   baseSchedules,
@@ -104,12 +107,14 @@ export function EscalasAdminClient({
   month: number;
   policies: PolicyItem[];
   overrides: OverrideItem[];
+  units: {id: string; name: string; city: string | null}[];
   holidayKeys: string[];
   documents: DocumentItem[];
   baseSchedules: BaseSchedule[];
   renataRollout: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<"calendario" | "vigencias" | "documentos" | "relatorios">("calendario");
+  const overrides = allOverrides.filter(o => o.status !== "cancelled");
+  const [activeTab, setActiveTab] = useState<"calendario" | "rodizio" | "vigencias" | "documentos" | "relatorios">("calendario");
   const empId = selectedEmployeeId;
   const [overrideType, setOverrideType] = useState<string>("day_off_compensated");
   const router = useRouter();
@@ -260,6 +265,7 @@ export function EscalasAdminClient({
           <CalendarDays className="mr-1.5 h-4 w-4" />
           Calendário e folgas
         </Button>
+        <Button type="button" variant={activeTab === "rodizio" ? "primary" : "ghost"} size="sm" onClick={() => setActiveTab("rodizio")}><Users className="mr-1.5 h-4 w-4" /> Rodízio de sábados</Button>
         <Button
           type="button"
           variant={activeTab === "vigencias" ? "primary" : "ghost"}
@@ -372,10 +378,10 @@ export function EscalasAdminClient({
                   }
                   if (ov) {
                     if (ov.overrideType === "day_off_compensated" || ov.overrideType === "day_off_granted") {
-                      badge = ov.status === "draft" ? "Folga (Rasc.)" : "Folga Prog.";
+                      badge = isSaturdayRotation(ov.reason) ? (ov.status === "draft" ? "Rodízio (rasc.)" : "Folga rodízio") : ov.status === "draft" ? "Folga (Rasc.)" : "Folga Prog.";
                       bg = "bg-emerald-50 border-emerald-300 text-emerald-800";
                     } else {
-                      badge = `${ov.status === "draft" ? "Rasc. " : "Comp. "}${fmtMin(ov.plannedMinutes)}`;
+                      badge = `${ov.status === "draft" ? "Rasc. " : isSaturdayRotation(ov.reason) ? "Rodízio " : "Comp. "}${fmtMin(ov.plannedMinutes)}`;
                       bg = "bg-amber-50 border-amber-300 text-amber-900";
                     }
                   }
@@ -542,6 +548,8 @@ export function EscalasAdminClient({
           </Card>
         </div>
       )}
+
+      {activeTab === "rodizio" && <SaturdayRotationPanel key={`${year}-${month}`} employees={employees} units={units} overrides={allOverrides} documents={documents} year={year} month={month} holidayKeys={holidayKeys} onNavigate={(y,m)=>navigate(y,m)} />}
 
       {activeTab === "vigencias" && (
         <div className="grid gap-6 lg:grid-cols-2">
@@ -766,7 +774,7 @@ export function EscalasAdminClient({
                             </form>
                           );
                         })()}
-                        {o.status === "draft" && (
+                        {o.status === "draft" && !isSaturdayRotation(o.reason) && (
                           <Button
                             type="button"
                             size="sm"
@@ -779,7 +787,7 @@ export function EscalasAdminClient({
                             Publicar
                           </Button>
                         )}
-                        <Button
+                        {!isSaturdayRotation(o.reason) && <Button
                           type="button"
                           size="sm"
                           variant="ghost"
@@ -789,7 +797,8 @@ export function EscalasAdminClient({
                           }}
                         >
                           Cancelar
-                        </Button>
+                        </Button>}
+                        {isSaturdayRotation(o.reason) && <Button type="button" size="sm" variant="ghost" onClick={()=>setActiveTab("rodizio")}>Gerenciar rodízio</Button>}
                       </td>
                     </tr>
                   ))

@@ -78,12 +78,12 @@ export async function getEffectiveSchedulePolicyForDate(
 
 export async function listScheduleOverrides(
   tenantId: string,
-  opts?: { employeeId?: string; startDate?: string; endDate?: string }
+  opts?: { employeeId?: string; startDate?: string; endDate?: string; includeCancelled?: boolean }
 ) {
   const db = getDb();
   const conditions = [
     eq(scheduleDayOverrides.tenantId, tenantId),
-    ne(scheduleDayOverrides.status, "cancelled"),
+    ...(opts?.includeCancelled ? [] : [ne(scheduleDayOverrides.status, "cancelled")]),
   ];
   if (opts?.employeeId) {
     conditions.push(eq(scheduleDayOverrides.employeeId, opts.employeeId));
