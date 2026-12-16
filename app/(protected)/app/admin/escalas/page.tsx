@@ -10,6 +10,7 @@ import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
 import { Card, CardContent } from "@/components/ui/card";
 import { EscalasAdminClient } from "./page-client";
+import { RenataUnitSetup } from "./unit-setup";
 
 type Props = {
   searchParams: Promise<{ employeeId?: string; month?: string; year?: string }>;
@@ -94,6 +95,7 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
         </p>
       </div>
 
+      {renataRollout && employees.length > 1 && (!units.some(u=>u.city?.toLowerCase()==="colina") || !units.some(u=>u.city?.toLowerCase()==="jaborandi") || employees.some(e=>!e.branchId)) && <RenataUnitSetup staff={employees.map(e=>({id:e.id,name:e.name,registration:e.registration,branchId:e.branchId}))} units={units}/>}
       <EscalasAdminClient
         employees={employees.map((e) => ({
           id: e.id,

@@ -1,19 +1,21 @@
 import { NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workSchedules } from "@/lib/db/schema";
+import { workSchedules, branches, employees } from "@/lib/db/schema";
 import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 import { isRenataRollout, resolveSchedulePolicy, resolveBaseDay } from "@/lib/services/schedule-policy";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { getTenantById } from "@/lib/repositories/tenants";
-import { getEmployeeById, listEmployees } from "@/lib/repositories/employees";
+import { getEmployeeById } from "@/lib/repositories/employees";
 import {
   listSchedulePolicies,
   listScheduleOverrides,
 } from "@/lib/repositories/schedules";
 import { listHolidaysByRange } from "@/lib/repositories/holidays";
 import { getNationalHolidaySet } from "@/lib/services/holidays";
+
+function escapeHtml(value: unknown) { return String(value ?? "—").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 function fmtDateBR(iso: string) {
   const [y, m, d] = iso.slice(0, 10).split("-");
@@ -38,7 +40,8 @@ export async function GET(req: NextRequest) {
   const month = Number(search.get("month") ?? new Date().getMonth() + 1);
   const formato = (search.get("formato") ?? "csv").toLowerCase();
 
-  const [tenant, policies, overrides] = await Promise.all([
+  const [units, tenant, policies, overrides] = await Promise.all([
+    getDb().select({id:branches.id,name:branches.name}).from(branches).where(eq(branches.tenantId,tenantId)),
     getTenantById(tenantId),
     listSchedulePolicies(tenantId),
     listScheduleOverrides(tenantId, {
@@ -51,6 +54,8 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
+  const unitNames = new Map(units.map(u=>[u.id,u.name]));
+  const unitLabel = (id: string | null | undefined) => unitNames.get(id ?? "") ?? "Não cadastrada";
   if (tipo === "individual" && formato === "html") {
     const employee = employeeId ? await getEmployeeById(tenantId, employeeId) : null;
     if (!employee) return new Response("Colaborador não encontrado.", { status: 404 });
@@ -111,7 +116,7 @@ export async function GET(req: NextRequest) {
 <style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left}th{background:#f3f4f6}.sigs{display:flex;justify-content:space-between;margin-top:40px;gap:32px}.sig{flex:1;border-top:1px solid #374151;text-align:center;padding-top:6px}</style>
 </head><body>
 <h2>Escala Mensal Individual — ${String(month).padStart(2, "0")}/${year}</h2>
-<p><strong>Empresa:</strong> ${tenant?.name ?? "—"} | <strong>Colaborador:</strong> ${employee.name} (${employee.registration})</p>
+<p><strong>Empresa:</strong> ${escapeHtml(tenant?.name)} | <strong>Unidade cadastrada:</strong> ${escapeHtml(unitLabel(employee.branchId))}<br/><strong>Colaborador:</strong> ${escapeHtml(employee.name)} (${escapeHtml(employee.registration)})</p>
 <table><thead><tr><th>Data</th><th>Classificação</th><th>Jornada Prevista</th><th>Observação</th></tr></thead><tbody>${rowsHtml}</tbody>
 <tfoot><tr><th colspan="2">Total Previsto no Mês</th><th colspan="2">${fmtMin(totalPlanned)}</th></tr></tfoot></table>
 <div class="sigs"><div class="sig">Assinatura do Colaborador</div><div class="sig">Responsável pela Empresa</div></div>
@@ -124,12 +129,13 @@ export async function GET(req: NextRequest) {
   }
 
   // CSV / Excel para coletiva, anual ou compensações
-  const { list: allEmps } = await listEmployees(tenantId, { page: 1, status: "active" });
+  const allEmps = await getDb().select({id:employees.id,name:employees.name,registration:employees.registration,branchId:employees.branchId}).from(employees).where(eq(employees.tenantId,tenantId));
   const empMap = new Map(allEmps.map((e) => [e.id, e]));
 
   const header = [
     "Colaborador",
     "Matrícula",
+    "Unidade cadastrada",
     "Data",
     "Tipo",
     "Data Vinculada",
@@ -145,6 +151,7 @@ export async function GET(req: NextRequest) {
     return [
       emp?.name ?? o.employeeId,
       emp?.registration ?? "—",
+      unitLabel(emp?.branchId),
       fmtDateBR(String(o.overrideDate)),
       isSaturdayRotation(o.reason) ? (o.overrideType === "compensatory_work" ? "Sábado de rodízio" : "Folga de rodízio") : o.overrideType,
       o.linkedDate ? fmtDateBR(String(o.linkedDate)) : "—",

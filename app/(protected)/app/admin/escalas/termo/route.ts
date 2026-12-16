@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { getTenantById } from "@/lib/repositories/tenants";
+import { getEmployeeUnit } from "@/lib/services/employee-unit";
 import { getEmployeeById } from "@/lib/repositories/employees";
 import { isSaturdayRotation } from "@/lib/services/saturday-rotation";
 import { getScheduleOverrideById } from "@/lib/repositories/schedules";
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   if (!override) return new Response("Alteração não encontrada.", { status: 404 });
-  const employee = await getEmployeeById(tenantId, override.employeeId);
+  const [employee, unit] = await Promise.all([getEmployeeById(tenantId, override.employeeId),getEmployeeUnit(tenantId,override.employeeId)]);
 
   const rotation = isSaturdayRotation(override.reason);
   const offDate = override.overrideType === "compensatory_work" ? override.linkedDate : override.overrideDate;
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest) {
   <div class="box">
     <h1>${rotation ? "Termo Individual de Rodízio de Sábados e Folga Semanal" : "Termo de Alteração de Escala e Ciência do Colaborador"}</h1>
     <p><strong>Empresa:</strong> ${esc(tenant?.name)} &nbsp;|&nbsp; <strong>CNPJ:</strong> ${esc(tenant?.document)}</p>
+    <p><strong>Unidade cadastrada:</strong> ${esc(unit?.name ?? "Não cadastrada")}</p>
     <p><strong>Colaborador:</strong> ${esc(employee?.name)} &nbsp;|&nbsp; <strong>Matrícula:</strong> ${esc(employee?.registration)}</p>
 
     <p>A empresa comunica previamente a alteração excepcional da escala de trabalho do colaborador, conforme as datas e condições abaixo, observados os requisitos legais e o instrumento coletivo ou acordo aplicável.</p>

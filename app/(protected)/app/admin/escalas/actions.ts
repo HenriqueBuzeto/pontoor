@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createHash } from "crypto";
+import { getEmployeeUnit } from "@/lib/services/employee-unit";
 import { eq, desc, and } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { auditLogs, scheduleDocuments } from "@/lib/db/schema";
@@ -419,6 +420,7 @@ export async function uploadSignedDocumentAction(
   const item = await getScheduleOverrideById(tenantId, overrideId);
   if (!item) return { error: "Alteração não encontrada." };
 
+  const unitAtUpload = await getEmployeeUnit(tenantId,item.employeeId);
   const buffer = Buffer.from(await file.arrayBuffer());
   const base64 = buffer.toString("base64");
   const integrityHash = createHash("sha256").update(buffer).digest("hex");
@@ -450,6 +452,7 @@ export async function uploadSignedDocumentAction(
         documentType: "term_override",
         status: "signed_uploaded",
         snapshot: {
+          unitAtUpload: unitAtUpload ? {id:unitAtUpload.id,name:unitAtUpload.name,city:unitAtUpload.city,state:unitAtUpload.state} : null,
           overrideDate: item.overrideDate,
           linkedDate: item.linkedDate,
           overrideType: item.overrideType,

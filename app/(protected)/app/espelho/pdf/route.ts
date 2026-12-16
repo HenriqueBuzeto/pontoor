@@ -5,6 +5,7 @@ import puppeteer from "puppeteer-core";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
 import { getTenantById } from "@/lib/repositories/tenants";
+import { getEmployeeUnit } from "@/lib/services/employee-unit";
 import { getEmployeeById } from "@/lib/repositories/employees";
 import { getWorkScheduleById } from "@/lib/repositories/work-schedules";
 import { listTimeEntriesByEmployee } from "@/lib/repositories/time-entry";
@@ -159,6 +160,7 @@ function dateToDateKey(input: unknown) {
 
 function buildHtml(params: {
   tenantName: string;
+  unitName: string;
   employeeName: string;
   employeeRegistration: string;
   employeeCpf: string;
@@ -328,6 +330,7 @@ function buildHtml(params: {
     <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap: 8px; align-items: center;">
       <div class="kv">
         <div class="k">Colaborador:</div><div class="v"><strong>${escapeHtml(params.employeeName)}</strong> (Mat: ${escapeHtml(params.employeeRegistration)})</div>
+        <div class="k">Unidade cadastrada:</div><div class="v">${escapeHtml(params.unitName)}</div>
         <div class="k">CPF / Depto:</div><div class="v">${escapeHtml(params.employeeCpf)} • ${escapeHtml(params.departmentLabel)}</div>
       </div>
       <div style="font-size: 8px; border-left: 1px solid #e2e8f0; padding-left: 8px;">
@@ -796,8 +799,10 @@ export async function GET(req: NextRequest) {
     minute: "2-digit",
   }).format(new Date());
 
+  const unit = await getEmployeeUnit(tenantId,employee.id);
   const html = buildHtml({
     tenantName: tenant?.name ?? "Tenant",
+    unitName: unit?.name ?? "Não cadastrada",
     employeeName: employee.name,
     employeeRegistration: employee.registration,
     employeeCpf: maskCpf(employee.cpf),
