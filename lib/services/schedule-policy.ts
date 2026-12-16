@@ -44,7 +44,7 @@ function inMinutes(value: number | null | undefined, fallback: number) {
 
 export function isStandardSchedule(base: BaseSchedule | null | undefined) {
   if (!base) return true;
-  if (["partial", "scale_12x36", "scale_6x1", "flexible", "remote", "custom"].includes(base.type)) return false;
+  if (["partial", "scale_12x36", "flexible", "remote", "custom"].includes(base.type)) return false;
   if (inMinutes(base.dailyHours, 480) < 480) return false;
   if (base.weeklyHours != null && (base.weeklyHours <= 60 ? base.weeklyHours * 60 : base.weeklyHours) < 2400) return false;
   return true;
@@ -64,6 +64,20 @@ export function resolveSchedulePolicy(
   if (!renataRollout || date < "2027-01-01") return null;
 
   const phaseTwo = date >= "2027-12-16";
+  const toMinutes = (value: string | null | undefined) => {
+    const match = value?.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    const h = Number(match[1]), m = Number(match[2]);
+    return h >= 0 && h < 24 && m >= 0 && m < 60 ? h * 60 + m : null;
+  };
+  const asTime = (minutes: number) => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+  // Preserve the existing start time where a same-day ten-hour shift is possible.
+  const legacyEntry = toMinutes(base?.entryTime);
+  const start = legacyEntry != null && legacyEntry + 600 < 1440 ? legacyEntry : 480;
+  const interval = phaseTwo ? 120 : 96;
+  const legacyBreak = toMinutes(base?.breakStart);
+  const lunch = legacyBreak != null && legacyBreak > start && legacyBreak + interval < start + 600
+    ? legacyBreak : start + 240;
   // Keep explicit policies authoritative. This fallback does not insert rows,
   // change historical records, or create automatic exceptions/compensations.
   return {
@@ -76,15 +90,16 @@ export function resolveSchedulePolicy(
     weeklyMinutes: phaseTwo ? 2400 : 2520,
     breakMinutes: phaseTwo ? 120 : 96,
     workDays: [1, 2, 3, 4, 5],
-    entryTime: "08:00", breakStart: "12:00", breakEnd: phaseTwo ? "14:00" : "13:36", exitTime: "18:00",
+    entryTime: asTime(start), breakStart: asTime(lunch), breakEnd: asTime(lunch + interval), exitTime: asTime(start + 600),
   };
 }
 
 export function resolveBaseDay(date: string, policy: PolicyView | null, base?: BaseSchedule | null) {
   const weekday = new Date(date + "T12:00:00Z").getUTCDay();
-  const workDays = policy?.workDays ?? base?.workDays ?? [1, 2, 3, 4, 5];
+  const workDays = policy?.workDays ?? base?.workDays ?? [1, 2, 3, 4, 5, 6];
   const isWorkDay = workDays.includes(weekday);
-  const minutes = isWorkDay ? (policy?.dailyMinutes ?? inMinutes(base?.dailyHours, 480)) : 0;
+  // Outside a published or company policy, preserve the original point-engine defaults.
+  const minutes = isWorkDay ? (policy?.dailyMinutes ?? base?.dailyHours ?? (weekday === 6 ? 240 : 480)) : 0;
   return { isWorkDay, minutes, workDays, entryTime: policy?.entryTime ?? base?.entryTime,
     exitTime: policy?.exitTime ?? base?.exitTime, breakStart: policy?.breakStart ?? base?.breakStart,
     breakEnd: policy?.breakEnd ?? base?.breakEnd, breakMinutes: policy?.breakMinutes ?? base?.breakMinutes };

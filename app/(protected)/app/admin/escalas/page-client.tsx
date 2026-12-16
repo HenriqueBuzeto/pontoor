@@ -217,7 +217,7 @@ export function EscalasAdminClient({
         </Card>
         <Card className="border-ponto-border">
           <CardContent className="p-4">
-            <p className="text-xs font-medium text-ponto-muted">Vigências Publicadas</p>
+            <p className="text-xs font-medium text-ponto-muted">Vigências publicadas no cadastro</p>
             <p className="mt-1 text-2xl font-bold text-ponto-black">
               {policies.filter((p) => p.status === "published").length}
             </p>
@@ -310,8 +310,8 @@ export function EscalasAdminClient({
                     </option>
                   ))}
                 </select>
-                <select aria-label="Mês" name="month" defaultValue={month} className="h-10 rounded-lg border border-ponto-border bg-white px-2 text-xs">{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Intl.DateTimeFormat("pt-BR",{month:"short",timeZone:"UTC"}).format(new Date(Date.UTC(2027,i,1)))}</option>)}</select>
-                <Input aria-label="Ano" name="year" type="number" min={2020} max={2100} defaultValue={year} className="h-10 w-20 text-xs" />
+                <select key={`month-${year}-${month}`} aria-label="Mês" name="month" defaultValue={month} className="h-10 rounded-lg border border-ponto-border bg-white px-2 text-xs">{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Intl.DateTimeFormat("pt-BR",{month:"short",timeZone:"UTC"}).format(new Date(Date.UTC(2027,i,1)))}</option>)}</select>
+                <Input key={`year-${year}`} aria-label="Ano" name="year" type="number" min={2020} max={2100} defaultValue={year} className="h-10 w-20 text-xs" />
                 <Button type="submit" size="sm" variant="secondary">
                   Filtrar
                 </Button>
@@ -615,7 +615,7 @@ export function EscalasAdminClient({
             <CardContent className="divide-y divide-ponto-border/50 p-0">
               {policies.length === 0 ? (
                 <div className="p-6 text-center text-xs text-ponto-muted">
-                  Nenhuma vigência cadastrada ainda. Use os botões acima para criar as etapas de 42h e 40h.
+                  Nenhuma vigência personalizada cadastrada. O padrão empresarial, quando aplicável, é usado automaticamente. Use os modelos acima para publicar uma vigência específica.
                 </div>
               ) : (
                 policies.map((p) => (
