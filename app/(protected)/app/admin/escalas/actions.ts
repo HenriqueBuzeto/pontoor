@@ -85,6 +85,7 @@ export async function createSchedulePolicyAction(
   if (!name || !effectiveFrom) {
     return { error: "Informe o nome e a data de início da vigência." };
   }
+  if (effectiveTo && effectiveTo < effectiveFrom) return { error: "O fim da vigência deve ser posterior ao início." };
 
   const dailyMinutes = computeMinutesFromTimes(entryTime, exitTime, breakStart, breakEnd);
   if (dailyMinutes <= 0) {

@@ -9,6 +9,8 @@ import {
   getPublishedOverrideForDate,
 } from "@/lib/repositories/schedules";
 
+import { resolveBaseDay } from "@/lib/services/schedule-policy";
+
 type Tx = Pick<Db, "select" | "insert" | "update">;
 
 export type DailyCalculationInput = {
@@ -197,6 +199,11 @@ export async function recalculateDayInTransaction(
   const [scheduleRow] = scheduleId
     ? await tx
         .select({
+          id: workSchedules.id,
+          type: workSchedules.type,
+          weeklyHours: workSchedules.weeklyHours,
+          breakStart: workSchedules.breakStart,
+          breakEnd: workSchedules.breakEnd,
           exitTime: workSchedules.exitTime,
           entryTime: workSchedules.entryTime,
           breakMinutes: workSchedules.breakMinutes,
@@ -228,10 +235,6 @@ export async function recalculateDayInTransaction(
   const currentDay = startOfDay(date);
   const today = startOfDay(new Date());
   const isToday = currentDay.getTime() === today.getTime();
-
-  const weekday = currentDay.getDay();
-  const scheduleWorkDays = Array.isArray(scheduleRow?.workDays) ? scheduleRow?.workDays : null;
-  const isWorkDay = scheduleWorkDays ? scheduleWorkDays.includes(weekday) : weekday !== 0;
 
   const isHoliday =
     (await isManualHoliday(tenantId, dateKey)) || (await isNationalHoliday(dateKey));
@@ -276,17 +279,15 @@ export async function recalculateDayInTransaction(
     publishedOverride?.overrideType === "compensatory_work" ||
     publishedOverride?.overrideType === "rest_exchange";
 
-  const effectiveWorkDays = effectivePolicy?.workDays ?? scheduleWorkDays;
-  const effectiveIsWorkDay = effectiveWorkDays ? effectiveWorkDays.includes(weekday) : weekday !== 0;
-
-  const defaultExpectedMinutes = weekday === 6 ? 4 * 60 : 8 * 60;
+  const baseDay = resolveBaseDay(dateKey, effectivePolicy, scheduleRow);
+  const effectiveIsWorkDay = baseDay.isWorkDay;
   const isZeroExpected = isHoliday || onVacation || hasApprovedJustifiedAbsence || isOverrideDayOff;
   const expectedMinutes = isZeroExpected
     ? 0
     : isOverrideWork
     ? publishedOverride.plannedMinutes
     : effectiveIsWorkDay
-    ? (effectivePolicy?.dailyMinutes ?? scheduleRow?.dailyHours ?? defaultExpectedMinutes)
+    ? baseDay.minutes
     : 0;
 
   const holidayMultiplier = isHoliday && baseCalc.workedMinutes > 0 ? 2 : 1;
@@ -311,11 +312,11 @@ export async function recalculateDayInTransaction(
     };
   }
 
-  if (isToday && isWorkDay && !calc.complete) {
+  if (isToday && (effectiveIsWorkDay || isOverrideWork) && !calc.complete) {
     const now = new Date();
-    const exitHm = parseTimeToHoursMinutes(scheduleRow?.exitTime);
-    const entryHm = parseTimeToHoursMinutes(scheduleRow?.entryTime);
-    const breakMinutes = scheduleRow?.breakMinutes ?? 60;
+    const exitHm = parseTimeToHoursMinutes(isOverrideWork ? publishedOverride?.exitTime : baseDay.exitTime);
+    const entryHm = parseTimeToHoursMinutes(isOverrideWork ? publishedOverride?.entryTime : baseDay.entryTime);
+    const breakMinutes = baseDay.breakMinutes ?? 60;
 
     let shiftEnd: Date | null = null;
     if (exitHm) {

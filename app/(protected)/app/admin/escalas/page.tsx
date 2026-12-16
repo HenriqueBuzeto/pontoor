@@ -1,6 +1,8 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { scheduleDocuments } from "@/lib/db/schema";
+import { scheduleDocuments, workSchedules } from "@/lib/db/schema";
+import { getTenantById } from "@/lib/repositories/tenants";
+import { isRenataRollout } from "@/lib/services/schedule-policy";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { listEmployees } from "@/lib/repositories/employees";
@@ -37,15 +39,17 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
 
   const params = await searchParams;
   const now = new Date();
-  const year = Number(params.year ?? now.getFullYear());
-  const month = Number(params.month ?? now.getMonth() + 1);
+  const requestedYear = Number(params.year ?? Math.max(2027, now.getFullYear()));
+  const requestedMonth = Number(params.month ?? (now.getFullYear() < 2027 ? 1 : now.getMonth() + 1));
+  const year = Number.isInteger(requestedYear) && requestedYear >= 2020 && requestedYear <= 2100 ? requestedYear : now.getFullYear();
+  const month = Number.isInteger(requestedMonth) && requestedMonth >= 1 && requestedMonth <= 12 ? requestedMonth : 1;
 
   const startKey = `${year}-${String(month).padStart(2, "0")}-01`;
   const daysInMonth = new Date(year, month, 0).getDate();
   const endKey = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
   const db = getDb();
-  const [{ list: employees }, policies, overrides, manualHolidays, nationalHolidays, docs] =
+  const [{ list: employees }, policies, overrides, manualHolidays, nationalHolidays, docs, tenant, baseSchedules] =
     await Promise.all([
       listEmployees(tenantId, { page: 1, status: "active" }),
       listSchedulePolicies(tenantId),
@@ -64,9 +68,11 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
         .from(scheduleDocuments)
         .where(eq(scheduleDocuments.tenantId, tenantId))
         .orderBy(desc(scheduleDocuments.version)),
+      getTenantById(tenantId),
+      db.select().from(workSchedules).where(eq(workSchedules.tenantId, tenantId)),
     ]);
 
-  const selectedEmployeeId = params.employeeId || employees[0]?.id || "";
+  const selectedEmployeeId = employees.some(e => e.id === params.employeeId) ? params.employeeId! : employees[0]?.id || "";
 
   const holidayKeys = new Set<string>();
   for (const h of manualHolidays ?? []) {
@@ -80,10 +86,10 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-ponto-black">
-          Gestão de Escalas, Folgas e Compensações
+          Gestão de Escalas
         </h1>
         <p className="text-ponto-muted">
-          Planejamento de jornadas 5x2 (42h / 40h), vigências legais, folgas manuais e compensações integrais ou parciais.
+          Planeje jornadas, programe folgas e acompanhe as compensações da equipe em um só lugar.
         </p>
       </div>
 
@@ -92,12 +98,16 @@ export default async function AdminEscalasPage({ searchParams }: Props) {
           id: e.id,
           name: e.name,
           registration: e.registration,
+          workScheduleId: e.workScheduleId,
         }))}
+        baseSchedules={baseSchedules.map(s => ({ id: s.id, type: s.type, dailyHours: s.dailyHours, weeklyHours: s.weeklyHours, workDays: s.workDays, entryTime: s.entryTime, exitTime: s.exitTime, breakStart: s.breakStart, breakEnd: s.breakEnd, breakMinutes: s.breakMinutes }))}
+        renataRollout={isRenataRollout(tenant)}
         selectedEmployeeId={selectedEmployeeId}
         year={year}
         month={month}
         policies={policies.map((p) => ({
           id: p.id,
+          workScheduleId: p.workScheduleId,
           name: p.name,
           pattern: p.pattern,
           effectiveFrom: String(p.effectiveFrom).slice(0, 10),

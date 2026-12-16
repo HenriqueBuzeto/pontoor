@@ -1,4 +1,8 @@
 import { NextRequest } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { workSchedules } from "@/lib/db/schema";
+import { isRenataRollout, resolveSchedulePolicy, resolveBaseDay } from "@/lib/services/schedule-policy";
 import { getCurrentTenantId } from "@/lib/auth/get-tenant";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { getTenantById } from "@/lib/repositories/tenants";
@@ -63,23 +67,20 @@ export async function GET(req: NextRequest) {
     ]);
     const ovMap = new Map(overrides.map((o) => [String(o.overrideDate).slice(0, 10), o]));
 
+    const [base] = employee.workScheduleId ? await getDb().select().from(workSchedules)
+      .where(and(eq(workSchedules.tenantId, tenantId), eq(workSchedules.id, employee.workScheduleId))).limit(1) : [];
     let totalPlanned = 0;
     const rowsHtml = Array.from({ length: daysInMonth }, (_, idx) => {
       const day = idx + 1;
       const key = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const wd = new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
-      const pol = policies.find(
-        (p) =>
-          p.status === "published" &&
-          String(p.effectiveFrom).slice(0, 10) <= key &&
-          (!p.effectiveTo || String(p.effectiveTo).slice(0, 10) >= key)
-      );
-      const isWork = pol ? (pol.workDays as number[]).includes(wd) : wd >= 1 && wd <= 5;
+      const pol = resolveSchedulePolicy(policies, key, base, isRenataRollout(tenant));
+      const dayPlan = resolveBaseDay(key, pol, base);
+      const isWork = dayPlan.isWorkDay;
       const ov = ovMap.get(key);
       const isHol = holSet.has(key);
 
       let tipoDia = isWork ? "Trabalho Normal" : "Repouso Semanal";
-      let previsto = isWork ? (pol?.dailyMinutes ?? 480) : 0;
+      let previsto = dayPlan.minutes;
       let obs = "";
 
       if (isHol) {

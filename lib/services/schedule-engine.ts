@@ -1,6 +1,8 @@
 import { and, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { periodClosures } from "@/lib/db/schema";
+import { periodClosures, workSchedules } from "@/lib/db/schema";
+import { getEmployeeById } from "@/lib/repositories/employees";
+import { resolveBaseDay } from "@/lib/services/schedule-policy";
 import { isOnVacation } from "@/lib/repositories/vacations";
 import {
   getEffectiveSchedulePolicyForDate,
@@ -85,8 +87,14 @@ export async function validateScheduleOverride(
     errors.push("Data principal inválida.");
   }
 
-  const policy = await getEffectiveSchedulePolicyForDate(input.tenantId, input.overrideDate);
-  const normalMinutes = policy?.dailyMinutes ?? 504; // 8h24 padrão 42h
+  const employee = await getEmployeeById(input.tenantId, input.employeeId);
+  if (!employee) errors.push("Colaborador não encontrado.");
+  const scheduleId = employee?.workScheduleId ?? null;
+  const policy = await getEffectiveSchedulePolicyForDate(input.tenantId, input.overrideDate, scheduleId);
+  const [base] = scheduleId
+    ? await getDb().select().from(workSchedules).where(and(eq(workSchedules.tenantId, input.tenantId), eq(workSchedules.id, scheduleId))).limit(1)
+    : [];
+  const normalMinutes = resolveBaseDay(input.overrideDate, policy, base).minutes;
 
   const onVacation = await isOnVacation(input.tenantId, input.employeeId, input.overrideDate);
   if (onVacation) {

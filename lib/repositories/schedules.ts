@@ -1,7 +1,10 @@
 import { and, asc, desc, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { getTenantById } from "@/lib/repositories/tenants";
+import { isRenataRollout, resolveSchedulePolicy } from "@/lib/services/schedule-policy";
 import {
   schedulePolicies,
+  workSchedules,
   scheduleDayOverrides,
   type NewSchedulePolicy,
   type NewScheduleDayOverride,
@@ -64,11 +67,13 @@ export async function getEffectiveSchedulePolicyForDate(
     )
     .orderBy(desc(schedulePolicies.effectiveFrom));
 
-  if (workScheduleId) {
-    const exact = rows.find((r) => r.workScheduleId === workScheduleId);
-    if (exact) return exact;
-  }
-  return rows.find((r) => !r.workScheduleId) ?? rows[0] ?? null;
+  const [tenant, baseRows] = await Promise.all([
+    getTenantById(tenantId),
+    workScheduleId
+      ? db.select().from(workSchedules).where(and(eq(workSchedules.tenantId, tenantId), eq(workSchedules.id, workScheduleId))).limit(1)
+      : Promise.resolve([]),
+  ]);
+  return resolveSchedulePolicy(rows, dateKey, baseRows[0] ?? null, isRenataRollout(tenant));
 }
 
 export async function listScheduleOverrides(
